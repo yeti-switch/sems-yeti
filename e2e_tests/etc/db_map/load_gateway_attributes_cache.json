@@ -130,5 +130,31 @@
             "100rel"
         ],
         "push_token": "2:apns-sandbox-token"
+    },
+    {
+        "id": 20,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK",
+            "REFER"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "transfer_tel_uri_host": "127.0.0.1:15060",
+        "transfer_append_headers_req": [
+            "X-Transfer-A: 1\\r\\n\\r\\nX-Transfer-B: 2",
+            "X-Transfer-Empty: ",
+            "",
+            "X-Transfer-C: 3\\r\\n"
+        ]
     }
 ]

@@ -159,3 +159,25 @@ def test_multiple_probers(rpc, db_config, make_remote):
     assert target2.wait_request("OPTIONS", timeout=3) is not None
     assert wait_reply_code(rpc, 200, prober_id=1)["last_reply_code"] == 200
     assert wait_reply_code(rpc, 200, prober_id=2)["last_reply_code"] == 200
+
+
+@pytest.mark.parametrize("append_headers, expected, absent", [
+    pytest.param("X-Probe: e2e\\r\\n\\r\\nX-Probe-2: 2", {"x-probe": "e2e", "x-probe-2": "2"}, [], id="empty_line"),
+    pytest.param("\\r\\nX-Probe: e2e", {"x-probe": "e2e"}, [], id="leading_line_break"),
+    pytest.param("X-Probe: e2e\\r\\nX-Empty: \\r\\nX-Probe-2: 2", {"x-probe": "e2e", "x-probe-2": "2"}, ["x-empty"],
+                 id="empty_value"),
+])
+def test_append_headers_line_breaks(db_config, make_remote, append_headers, expected, absent):
+    """empty lines and headers with empty values in append_headers (see test_append_headers.py):
+    the parser stops at an empty line, the headers after it are lost"""
+    target = make_remote()
+    db_config.set("options_probers", [prober_row(target, append_headers=append_headers)])
+
+    req = target.wait_request("OPTIONS", timeout=3)
+    assert req is not None
+    for name, value in req.headers:
+        assert name and value, f"empty header line '{name}: {value}':\n{req.raw}"
+    for name, value in expected.items():
+        assert req.header(name) == value, req.raw
+    for name in absent:
+        assert req.header(name) is None, req.raw
