@@ -6,12 +6,9 @@ probers are loaded from routing db on 'options_probers' version change in check_
   * OPTIONS sip:[ruri_username@]ruri_domain From: from_uri To: to_uri
   * Contact only if contact_uri is set, append_headers ('\\r\\n' escaped) are added
   * proxy / route_set: next hop
-  * 401 challenge must be answered with auth_username/auth_password (credentials realm is ruri_domain).
-    not implemented: OptionsProber gets uac_auth instance but never attaches it to the probe dialog,
-    test_digest_auth[ruri_domain] is reported as xfail (skipped in junit) until implemented
-  * R-URI has no ruri_username: OptionsSingleProbe builds r_uri before uri_user is set,
-    test_probe fails until it is fixed
-  * request every 'interval' seconds (the first one within the half of the interval)
+  * 401 challenge is answered with auth_username/auth_password (credentials realm is ruri_domain)
+  * request every 'interval' seconds (the first one within the half of the interval).
+    probers are checked by 1s timer, so the actual period is interval..interval+1s
 state is checked by options_prober.show.probers
 """
 
@@ -70,14 +67,17 @@ def test_probe(rpc, db_config, make_remote):
 
 
 def test_interval(db_config, make_remote):
+    interval = 2
     target = make_remote()
-    db_config.set("options_probers", [prober_row(target, interval=1)])
+    db_config.set("options_probers", [prober_row(target, interval=interval)])
     assert target.wait_request("OPTIONS", timeout=3) is not None
 
-    t = time.monotonic()
-    time.sleep(3.2)
-    count = len(target.requests_of("OPTIONS", after=t))
-    assert 2 <= count <= 4, f"{count} OPTIONS in 3.2s with 1s interval"
+    time.sleep(3 * (interval + 1) + 0.5)
+    times = [r.time for r in target.requests_of("OPTIONS")]
+    gaps = [round(b - a, 2) for a, b in zip(times, times[1:])]
+    assert len(gaps) >= 3, f"{len(times)} OPTIONS with {interval}s interval"
+    # probers are checked by 1s timer: the request is sent on the first tick after the interval
+    assert all(interval - 0.3 <= g <= interval + 1.3 for g in gaps), f"gaps {gaps} with {interval}s interval"
 
 
 def test_contact_and_append_headers(db_config, make_remote):
@@ -104,8 +104,6 @@ def test_digest_auth(rpc, db_config, make_remote, realm):
         p = wait_reply_code(rpc, 200)
         assert p, "prober is not loaded"
         answered = any(r.header("authorization") for r in target.requests_of("OPTIONS"))
-        if p["last_reply_code"] == 401 and not answered:
-            pytest.xfail("options_prober digest auth is not implemented: 401 challenge is not answered")
         assert p["last_reply_code"] == 200, p
         assert answered, "challenge is not answered"
     else:
