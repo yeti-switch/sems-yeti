@@ -1060,12 +1060,16 @@ AmSipHeaderMap SBCCallProfile::evaluateHeaders(ParamReplacerCtx &ctx, const AmSi
 {
     AmSipHeaderMap ret;
     for (const auto &[name, value] : hdrs) {
+        /* escaped CR/LF become line breaks after replacing:
+         * the value may hold several header lines */
         string v = ctx.replaceParameters(value, field_name, req);
-        if (v.empty()) {
+        if (v.find_first_not_of(" \t\r\n") == string::npos) {
             DBG("%s: ignored empty header: %s", field_name, name.c_str());
             continue;
         }
-        ret.emplace(name, std::move(v));
+        string s = name + ": " + v;
+        if (!parseHeadersString(s, ret))
+            ERROR("%s: malformed headers '%s'", field_name, s.c_str());
     }
     return ret;
 }
