@@ -410,7 +410,7 @@ int ResourceRedisConnection::cfg2RedisCfg(cfg_t *cfg, RedisConfig &rcfg)
 
     rcfg.username  = cfg_getstr(cfg, opt_redis_username);
     rcfg.password  = cfg_getstr(cfg, opt_redis_password);
-    rcfg.need_auth = !rcfg.username.empty();
+    rcfg.need_auth = !rcfg.password.empty();
 
     return 0;
 }
