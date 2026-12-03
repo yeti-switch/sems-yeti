@@ -130,7 +130,7 @@ GatewayDataBleg::GatewayDataBleg(GatewayIdType gateway_id, const AmArg &r)
     if (isArgArray(transfer_append_headers_req_arg)) {
         for (auto i = 0u; i < transfer_append_headers_req_arg.size(); i++) {
             const char *hdr = transfer_append_headers_req_arg.get(i).asCStr();
-            if (!parseHeadersString(hdr, tel_redirect_data.transfer_append_headers_req))
+            if (!parseHeadersString(unescape_line_breaks(hdr), tel_redirect_data.transfer_append_headers_req))
                 ERROR("gateway %lu: malformed transfer_append_headers_req entry '%s'", id, hdr);
         }
     }
