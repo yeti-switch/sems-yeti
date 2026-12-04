@@ -175,6 +175,7 @@ string SBCCallProfile::print() const
     res += "auth_enabled:         " + string(auth_enabled ? "true" : "false") + "\n";
     res += "auth_user:            " + auth_credentials.user + "\n";
     res += "auth_pwd:             " + auth_credentials.pwd + "\n";
+    res += "auth_realm:           " + auth_credentials.realm + "\n";
     res += "auth_aleg_enabled:    " + string(auth_aleg_enabled ? "true" : "false") + "\n";
     res += "auth_aleg_user:       " + auth_aleg_credentials.user + "\n";
     res += "auth_aleg_pwd:        " + auth_aleg_credentials.pwd + "\n";
@@ -448,9 +449,11 @@ bool SBCCallProfile::readFromTuple(const AmArg &t, const string &local_tag, cons
 #undef CP_SST_CFGVAR
 #undef CP_SESSION_REFRESH_METHOD
 
-    auth_enabled          = DbAmArg_hash_get_bool(t, "enable_auth", false);
-    auth_credentials.user = DbAmArg_hash_get_str(t, "auth_user");
-    auth_credentials.pwd  = DbAmArg_hash_get_str(t, "auth_pwd");
+    // auth_realm is optional. missed, null or empty: accept any challenge realm
+    auth_enabled           = DbAmArg_hash_get_bool(t, "enable_auth", false);
+    auth_credentials.user  = DbAmArg_hash_get_str(t, "auth_user");
+    auth_credentials.pwd   = DbAmArg_hash_get_str(t, "auth_pwd");
+    auth_credentials.realm = DbAmArg_hash_get_str_any(t, "auth_realm");
 
     auth_aleg_enabled          = DbAmArg_hash_get_bool(t, "enable_aleg_auth", false);
     auth_aleg_credentials.user = DbAmArg_hash_get_str(t, "auth_aleg_user");

@@ -111,6 +111,7 @@ bool Registration::read_registration(const AmArg &r, RegistrationsContainer &reg
         {               "name",       "o_display_name" },
         {      "auth_username",          "o_auth_user" },
         {      "auth_password",      "o_auth_password" },
+        {         "auth_realm",         "o_auth_realm" }, // optional. empty: accept any challenge realm
         {              "proxy",              "o_proxy" },
         {          "route_set",          "o_route_set" },
         {            "contact",            "o_contact" },

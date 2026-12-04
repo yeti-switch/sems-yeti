@@ -835,7 +835,9 @@ class RemoteServer(SipAgent):
     """
     remote SIP server for yeti outgoing requests: registrar for outgoing registrations
     and target for OPTIONS probers.
-      auth: (user, password) to challenge REGISTER/OPTIONS with 401 and verify digest (403 on mismatch)
+      auth: (user, password) to challenge REGISTER/OPTIONS and verify digest (403 on mismatch)
+      auth_code: 401 (WWW-Authenticate/Authorization) or 407 (Proxy-Authenticate/Proxy-Authorization)
+      REALM: challenge realm
       reply_code: fixed final reply code (e.g. 503)
     REGISTER 200 OK:
       granted_expires: expires of the binding (None: requested one)
@@ -848,6 +850,7 @@ class RemoteServer(SipAgent):
     def __init__(self, **kw):
         super().__init__(**kw)
         self.auth = None
+        self.auth_code = 401
         self.reply_code = None
         self.granted_expires = None
         self.expires_in = "param"
@@ -859,12 +862,18 @@ class RemoteServer(SipAgent):
             return super().on_request(req)
 
         if self.auth:
-            if not req.header("authorization"):
+            proxy = self.auth_code == 407
+            authorization = req.header("proxy-authorization" if proxy else "authorization")
+            if not authorization:
                 self._nonce += 1
                 challenge = f'Digest realm="{self.REALM}", nonce="e2e{self._nonce}", qop="auth", algorithm=MD5'
-                self.reply(req, 401, "Unauthorized", to_tag=self.tag, extra=[f"WWW-Authenticate: {challenge}"])
+                if proxy:
+                    self.reply(req, 407, "Proxy Authentication Required", to_tag=self.tag,
+                               extra=[f"Proxy-Authenticate: {challenge}"])
+                else:
+                    self.reply(req, 401, "Unauthorized", to_tag=self.tag, extra=[f"WWW-Authenticate: {challenge}"])
                 return
-            if not check_digest(req, *self.auth):
+            if not verify_digest(req, authorization, *self.auth)[0]:
                 self.reply(req, 403, "Forbidden", to_tag=self.tag)
                 return
 

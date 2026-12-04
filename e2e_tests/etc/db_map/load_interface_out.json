@@ -204,6 +204,12 @@
         "forradius": false
     },
     {
+        "varname": "auth_realm",
+        "vartype": "varchar",
+        "forcdr": false,
+        "forradius": false
+    },
+    {
         "varname": "enable_aleg_auth",
         "vartype": "boolean",
         "forcdr": false,

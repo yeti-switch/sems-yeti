@@ -6,7 +6,8 @@ probers are loaded from routing db on 'options_probers' version change in check_
   * OPTIONS sip:[ruri_username@]ruri_domain From: from_uri To: to_uri
   * Contact only if contact_uri is set, append_headers ('\\r\\n' escaped) are added
   * proxy / route_set: next hop
-  * 401 challenge is answered with auth_username/auth_password (credentials realm is ruri_domain)
+  * 401/407 challenge is answered with auth_username/auth_password. auth_realm (optional):
+    challenge realm must be equal to it, missed/empty/null: any challenge realm is accepted
   * request every 'interval' seconds (the first one within the half of the interval).
     probers are checked by 1s timer, so the actual period is interval..interval+1s
 state is checked by options_prober.show.probers
@@ -16,7 +17,7 @@ import time
 
 import pytest
 
-from sip_ua import uri_of
+from sip_ua import challenge_params, uri_of
 
 PROBER_ID = 1
 
@@ -92,25 +93,64 @@ def test_contact_and_append_headers(db_config, make_remote):
     assert req.header("x-probe") == "e2e", req.raw
 
 
+OTHER_REALM = "prober-realm.e2e.invalid"
+AUTH = {"auth_username": "probe-auth", "auth_password": "probe-password"}
+
+
+def authorized(target, code):
+    hdr = "proxy-authorization" if code == 407 else "authorization"
+    return [r.header(hdr) for r in target.requests_of("OPTIONS") if r.header(hdr)]
+
+
+@pytest.mark.parametrize("auth_realm", ["missed", "empty", "null"])
 @pytest.mark.parametrize("realm", ["ruri_domain", "other"])
-def test_digest_auth(rpc, db_config, make_remote, realm):
+@pytest.mark.parametrize("code", [401, 407])
+def test_digest_auth(rpc, db_config, make_remote, code, realm, auth_realm):
+    """auth_realm is not set: challenge is answered whether or not the realm equals ruri_domain"""
     target = make_remote()
     target.auth = ("probe-auth", "probe-password")
-    if realm == "ruri_domain":
-        target.REALM = f"{target.ip}:{target.port}"
-    db_config.set("options_probers", [prober_row(target, auth_username="probe-auth", auth_password="probe-password")])
+    target.auth_code = code
+    target.REALM = f"{target.ip}:{target.port}" if realm == "ruri_domain" else OTHER_REALM
+    row = prober_row(target, **AUTH)
+    if auth_realm != "missed":
+        row["auth_realm"] = "" if auth_realm == "empty" else None
+    db_config.set("options_probers", [row])
 
-    if realm == "ruri_domain":
-        p = wait_reply_code(rpc, 200)
-        assert p, "prober is not loaded"
-        answered = any(r.header("authorization") for r in target.requests_of("OPTIONS"))
-        assert p["last_reply_code"] == 200, p
-        assert answered, "challenge is not answered"
-    else:
-        p = wait_reply_code(rpc, 401, timeout=3)
-        assert p and p["last_reply_code"] == 401, p
-        assert not any(r.header("authorization") for r in target.requests_of("OPTIONS")), \
-            "challenge for another realm is answered"
+    p = wait_reply_code(rpc, 200)
+    assert p and p["last_reply_code"] == 200, p
+    answers = authorized(target, code)
+    assert answers, f"{code} challenge is not answered"
+    assert challenge_params(answers[0])["realm"] == target.REALM
+    assert challenge_params(answers[0])["username"] == "probe-auth"
+
+
+@pytest.mark.parametrize("code", [401, 407])
+def test_digest_auth_realm_match(rpc, db_config, make_remote, code):
+    """auth_realm equals the challenge realm: challenge is answered"""
+    target = make_remote()
+    target.auth = ("probe-auth", "probe-password")
+    target.auth_code = code
+    target.REALM = OTHER_REALM
+    db_config.set("options_probers", [prober_row(target, auth_realm=OTHER_REALM, **AUTH)])
+
+    p = wait_reply_code(rpc, 200)
+    assert p and p["last_reply_code"] == 200, p
+    assert p["auth_realm"] == OTHER_REALM, p
+    assert authorized(target, code), f"{code} challenge is not answered"
+
+
+@pytest.mark.parametrize("code", [401, 407])
+def test_digest_auth_realm_mismatch(rpc, db_config, make_remote, code):
+    """auth_realm differs from the challenge realm: challenge is not answered"""
+    target = make_remote()
+    target.auth = ("probe-auth", "probe-password")
+    target.auth_code = code
+    target.REALM = OTHER_REALM
+    db_config.set("options_probers", [prober_row(target, auth_realm="configured-realm.e2e.invalid", **AUTH)])
+
+    p = wait_reply_code(rpc, code, timeout=3)
+    assert p and p["last_reply_code"] == code, p
+    assert not authorized(target, code), "challenge with foreign realm is answered"
 
 
 def test_error_reply(rpc, db_config, make_remote):

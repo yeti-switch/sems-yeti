@@ -6,6 +6,8 @@ with credentials from the routing profile (enable_auth, auth_user, auth_pwd) usi
   * qop auth-int is used if offered, auth otherwise, RFC 2069 response without qop
   * 401 is answered with Authorization, 407 with Proxy-Authorization
   * the request is not resent again if credentials are rejected
+  * auth_realm (optional): challenge realm must be equal to it, otherwise the challenge is not answered.
+    missed/empty/null: any challenge realm is accepted
   * the nonce is reused for subsequent requests of the dialog with increasing nonce count (RFC 7616 3.4)
   * challenge with a new nonce (stale) for request with reused nonce is answered
 
@@ -182,3 +184,39 @@ def test_stale_nonce(rpc, routing, cdrs, caller, term_gw, algorithm):
     assert [s for _, s in byes] == ["stale", "ok"], gw.auth.received
     assert byes[0][0]["nonce"] == invite_p["nonce"], byes
     assert byes[1][0]["nonce"] != invite_p["nonce"] and byes[1][0]["nc"] == "00000001", byes
+
+
+@pytest.mark.parametrize("auth_realm", ["missed", "empty", "null"])
+@pytest.mark.parametrize("code", [401, 407])
+def test_realm_not_set(rpc, routing, cdrs, caller, term_gw, code, auth_realm):
+    """auth_realm is not set (routing procedure without the column): any challenge realm is answered"""
+    fields = {} if auth_realm == "missed" else {"auth_realm": "" if auth_realm == "empty" else None}
+    connect(routing, caller, challenging_gw(term_gw, code=code), **fields)
+    authenticated_invite(term_gw)
+    hang_up(rpc, cdrs, caller, term_gw)
+
+
+@pytest.mark.parametrize("code", [401, 407])
+def test_realm_match(rpc, routing, cdrs, caller, term_gw, code):
+    """auth_realm equals the challenge realm: challenge is answered"""
+    connect(routing, caller, challenging_gw(term_gw, code=code), auth_realm=GatewayAuth.REALM)
+    authenticated_invite(term_gw)
+    hang_up(rpc, cdrs, caller, term_gw)
+
+
+@pytest.mark.parametrize("code, reason", [(401, "Unauthorized"), (407, "Proxy Authentication Required")])
+def test_realm_mismatch(rpc, routing, cdrs, caller, term_gw, code, reason):
+    """auth_realm differs from the challenge realm: challenge is not answered, the call fails"""
+    challenging_gw(term_gw, code=code)
+    routing.set_profiles([auth_profile(term_gw, auth_realm="configured-realm.e2e.invalid"), NO_ROUTES])
+
+    reply = caller.invite(YETI)
+    assert reply is not None, "no final reply for INVITE"
+    assert reply.code >= 400, reply.raw
+
+    time.sleep(0.5)
+    invites = term_gw.requests_of("INVITE")
+    assert len(invites) == 1, f"challenge with foreign realm is answered: {invites}"
+    assert term_gw.auth.received == [], term_gw.auth.received
+
+    assert_call_cleaned_up(rpc, cdrs, caller, term_gw, code=code, reason=reason)

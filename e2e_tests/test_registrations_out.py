@@ -5,7 +5,8 @@ registrations are loaded from routing db on 'registrations' version change in ch
 (db_config fixture), removed ones are unregistered, new ones are registered.
   * REGISTER sip:<o_domain> From/To: "<o_display_name>" <sip:o_user@o_domain>, Expires: <o_expire>,
     Contact: o_contact or <sip:o_user@local interface>
-  * 401 challenge is answered with o_auth_user/o_auth_password
+  * 401/407 challenge is answered with o_auth_user/o_auth_password. o_auth_realm (optional):
+    challenge realm must be equal to it, missed/empty/null: any challenge realm is accepted
   * expires: matched Contact 'expires' param, Expires header, or o_expire if both missed
     or o_force_expire is set. re-REGISTER at the half of the expires
   * 200 OK without our Contact: error 'no matching Contact in positive reply'
@@ -18,7 +19,7 @@ import time
 
 import pytest
 
-from sip_ua import uri_hostport, uri_of, uri_user
+from sip_ua import challenge_params, uri_hostport, uri_of, uri_user
 
 REG_ID = "1"
 REG_USER = "reg-user"
@@ -98,17 +99,65 @@ def test_custom_contact(rpc, db_config, make_remote):
     assert wait_state(rpc, "RegisterActive")["state"] == "RegisterActive"
 
 
-def test_digest_auth(rpc, db_config, make_remote):
+OTHER_REALM = "registrar-realm.e2e.invalid"
+
+
+@pytest.mark.parametrize("auth_realm", ["missed", "empty", "null"])
+@pytest.mark.parametrize("realm", ["domain", "other"])
+@pytest.mark.parametrize("code", [401, 407])
+def test_digest_auth(rpc, db_config, make_remote, code, realm, auth_realm):
+    """o_auth_realm is not set: challenge is answered whether or not the realm equals the registration domain
+    (RFC 3261 22.1: realm is chosen by the server, it is not bound to the Request-URI host)"""
     server = make_remote()
     server.auth = ("auth-user", "auth-password")
-    server.REALM = f"{server.ip}:{server.port}"
-    db_config.set("registrations", [reg_row(server)])
+    server.auth_code = code
+    server.REALM = f"{server.ip}:{server.port}" if realm == "domain" else OTHER_REALM
+    row = reg_row(server)
+    if auth_realm != "missed":
+        row["o_auth_realm"] = "" if auth_realm == "empty" else None
+    db_config.set("registrations", [row])
+
+    r = wait_state(rpc, "RegisterActive")
+    regs = registers(server)
+    hdr = "proxy-authorization" if code == 407 else "authorization"
+    assert len(regs) >= 2 and regs[1].header(hdr), f"{code} challenge is not answered: {regs}, {r}"
+    assert regs[0].header(hdr) is None
+    params = challenge_params(regs[1].header(hdr))
+    assert params["realm"] == server.REALM, regs[1].raw
+    assert params["username"] == "auth-user", regs[1].raw
+    assert r and r["state"] == "RegisterActive", r
+
+
+@pytest.mark.parametrize("code", [401, 407])
+def test_digest_auth_realm_match(rpc, db_config, make_remote, code):
+    """o_auth_realm equals the challenge realm: challenge is answered"""
+    server = make_remote()
+    server.auth = ("auth-user", "auth-password")
+    server.auth_code = code
+    server.REALM = OTHER_REALM
+    db_config.set("registrations", [reg_row(server, o_auth_realm=OTHER_REALM)])
 
     r = wait_state(rpc, "RegisterActive")
     assert r and r["state"] == "RegisterActive", r
-    regs = registers(server)
-    assert regs[0].header("authorization") is None
-    assert regs[1].header("authorization"), "challenge is not answered"
+    assert r["auth_realm"] == OTHER_REALM, r
+    hdr = "proxy-authorization" if code == 407 else "authorization"
+    assert challenge_params(registers(server)[1].header(hdr))["realm"] == OTHER_REALM
+
+
+@pytest.mark.parametrize("code", [401, 407])
+def test_digest_auth_realm_mismatch(rpc, db_config, make_remote, code):
+    """o_auth_realm differs from the challenge realm: challenge is not answered, the reply is the error"""
+    server = make_remote()
+    server.auth = ("auth-user", "auth-password")
+    server.auth_code = code
+    server.REALM = OTHER_REALM
+    db_config.set("registrations", [reg_row(server, o_auth_realm="configured-realm.e2e.invalid")])
+
+    r = wait_state(rpc, "RegisterError")
+    assert r and r["state"] == "RegisterError", r
+    assert r["last_error_code"] == code and r["last_error_initiator"] == "remote", r
+    hdr = "proxy-authorization" if code == 407 else "authorization"
+    assert not [req for req in registers(server) if req.header(hdr)], "challenge with foreign realm is answered"
 
 
 def test_digest_auth_wrong_password(rpc, db_config, make_remote):
