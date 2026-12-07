@@ -90,6 +90,27 @@ class SipClient:
         finally:
             sock.close()
 
+    def raw(self, raw_msg, port, timeout=3.0):
+        """send arbitrary bytes as one request and return the final SipReply (or None).
+        for malformed-message tests; does no dialog handling and no retransmission ACK."""
+        data = raw_msg.encode() if isinstance(raw_msg, str) else raw_msg
+        if self.transport == "udp":
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.bind((self.local_ip, 0))
+        else:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.bind((self.local_ip, 0))
+            sock.settimeout(timeout)
+            sock.connect((SIP_HOST, port))
+        try:
+            if self.transport == "udp":
+                sock.sendto(data, (SIP_HOST, port))
+            else:
+                sock.sendall(data)
+            return self._wait_final(sock, timeout)
+        finally:
+            sock.close()
+
     def _wait_final(self, sock, timeout):
         deadline = time.monotonic() + timeout
         buf = b""

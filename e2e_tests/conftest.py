@@ -367,3 +367,73 @@ def sems_variant(spool):
 @pytest.fixture(scope="session")
 def rpc_auth_feedback(sems_variant):
     return sems_variant("auth_feedback").rpc
+
+
+class IsolatedSems:
+    """a throwaway SEMS instance for a crash/attack test. the test owns its lifetime:
+    a dead process is an expected outcome, so unlike SemsVariant nothing polices it."""
+
+    def __init__(self, proc, shift):
+        self.proc = proc
+        self.shift = shift
+        self.addr = ("127.0.0.1", CONTROL_PORT + shift)
+        self.rpc = None
+
+    def alive(self):
+        return self.proc.poll() is None
+
+
+def _start_isolated_sems(conf_path, log, control_port):
+    """start SEMS and wait until it answers OPTIONS on control_port. returns the process.
+    like run_sems' startup, but without the post-startup checks: a crash afterwards is the
+    test's business, not a session failure."""
+    proc = subprocess.Popen([SEMS, "-D3", "-f", conf_path], cwd=E2E_DIR, stdout=log, stderr=subprocess.STDOUT)
+    client = SipClient()
+    deadline = time.monotonic() + START_TIMEOUT
+    while True:
+        if proc.poll() is not None:
+            pytest.fail(f"isolated sems exited during startup with code {proc.returncode}\n{_tail(log.name)}")
+        reply = client.request("OPTIONS", control_port, timeout=1)
+        if reply and reply.code == 200:
+            return proc
+        if time.monotonic() > deadline:
+            proc.kill()
+            proc.wait()
+            pytest.fail(f"isolated sems: no 200 reply to OPTIONS in {START_TIMEOUT}s\n{_tail(log.name)}")
+
+
+@pytest.fixture
+def isolated_sems(spool):
+    """factory of function-scoped, throwaway SEMS instances for crash/attack tests.
+    each call starts a fresh SEMS with its own SIP/RPC/metrics ports and RTP range, so a
+    crash does not poison the shared session-scoped instances. returns an IsolatedSems with
+    .addr, .rpc and .alive(). all instances are killed when the test ends.
+    RTP range is kept clear of the main SEMS (50000+) and the SEMS_VARIANTS ranges."""
+    instances = []
+    logs = []
+    next_shift = [700]
+
+    def make():
+        shift = next_shift[0]
+        next_shift[0] += 100
+        conf = os.path.join(SPOOL_DIR, f"sems_isolated_{shift}.conf")
+        make_config_variant(conf, shift, rtp_low=20000 + (shift - 700) // 100 * 2000)
+        log = open(os.path.join(SPOOL_DIR, f"sems_isolated_{shift}.log"), "w")
+        logs.append(log)
+        proc = _start_isolated_sems(conf, log, CONTROL_PORT + shift)
+        inst = IsolatedSems(proc, shift)
+        inst.rpc = JsonRpc(port=RPC_PORT + shift)
+        instances.append(inst)
+        return inst
+
+    yield make
+
+    for inst in instances:
+        if inst.rpc is not None:
+            with contextlib.suppress(OSError):
+                inst.rpc.close()
+        if inst.proc.poll() is None:
+            inst.proc.kill()
+            inst.proc.wait()
+    for log in logs:
+        log.close()
