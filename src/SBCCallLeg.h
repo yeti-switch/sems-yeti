@@ -159,8 +159,10 @@ class SBCCallLeg : public CallLeg, public CredentialHolder {
     void onSystemEventOverride(AmSystemEvent *event);
     void onServerShutdown();
 
-    void onOtherRefer(const B2BReferEvent &refer);
-    void sendReferNotify(int code, string &reason);
+    void         onOtherRefer(const B2BReferEvent &refer);
+    void         sendReferNotify(int code, string &reason);
+    void         notifyReferrer(int code, const string &reason);
+    unsigned int transferTimeout();
 
     AmArg serialized_http_data;
     void  httpCallStartedHook();

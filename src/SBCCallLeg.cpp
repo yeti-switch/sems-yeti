@@ -1564,6 +1564,14 @@ bool SBCCallLeg::onTimerEvent(int timer_id)
             call_ctx->setRingingTimeout();
             dlg->cancel();
             return true;
+        case YETI_TRANSFER_TIMEOUT_TIMER:
+            if (!call_ctx->transfer_intermediate_state)
+                return true;
+            cdr->update_internal_reason(DisconnectByTS, "Transfer timeout", 408, 0);
+            cdr->update_aleg_reason("Bye", 200);
+            notifyReferrer(408, "Request Timeout");
+            stopCall("transfer timeout");
+            return true;
         case YETI_RADIUS_INTERIM_TIMER:
             DBG("interim accounting timer fired for %s", getLocalTag().c_str());
             if (call_ctx->cdr) {
@@ -1992,7 +2000,7 @@ std::optional<std::tuple<int, std::string>> SBCCallLeg::relayEvent(AmEvent *ev)
         reply.rseq = 0;
 
         if (call_ctx->transfer_intermediate_state && reply.cseq_method == SIP_METH_INVITE) {
-            if (!call_ctx->referrer_session.empty()) {
+            if (!call_ctx->referrer_session.empty() && reply.code > 100) {
                 referrer_session = call_ctx->referrer_session;
                 if (reply.code >= 200) {
                     call_ctx->referrer_session.clear();
@@ -2503,6 +2511,7 @@ void SBCCallLeg::onSipRequest(const AmSipRequest &req)
 
             DBG("xfer to the: %s", refer_event->referred_to.c_str());
 
+            subs->setReferSubExpires(transferTimeout() + YETI_REFER_GRACE_TIMEOUT);
             if (!subs->onRequestIn(req))
                 return;
 
@@ -2510,7 +2519,11 @@ void SBCCallLeg::onSipRequest(const AmSipRequest &req)
 
             dlg->reply(req, 202, "Accepted");
 
-            setTimer(YETI_REFER_TIMEOUT_TIMER, DEFAULT_B_TIMER / 1000);
+            string trying("Trying");
+            sendReferNotify(100, trying);
+
+            // fallback: the result normally comes from Aleg as B2BNotify
+            setTimer(YETI_REFER_TIMEOUT_TIMER, transferTimeout() + YETI_REFER_GRACE_TIMEOUT);
 
             call_ctx->references--;
             if (!call_ctx->references) {
@@ -2695,6 +2708,7 @@ void SBCCallLeg::onBye(const AmSipRequest &req)
                 cdr->update_aleg_reason("EarlyBye", 200);
                 cdr->update_internal_reason(DisconnectByORG, "Transfer Failed: EarlyBye", 500, 0);
             }
+            notifyReferrer(487, "Request Terminated");
             dlg->reply(req, 200, "OK");
             break;
         }
@@ -4233,6 +4247,7 @@ void SBCCallLeg::onOtherRefer(const B2BReferEvent &refer)
 
     call_ctx->referrer_session            = refer.referrer_session;
     call_ctx->transfer_intermediate_state = true;
+    setTimer(YETI_TRANSFER_TIMEOUT_TIMER, transferTimeout());
 
     call_profile.bleg_max_transfers--;
 
@@ -4254,6 +4269,20 @@ void SBCCallLeg::onOtherRefer(const B2BReferEvent &refer)
     connectCallee(to, ruri, from, aleg_modified_req, modified_req, callee_dlg.release());
 }
 
+unsigned int SBCCallLeg::transferTimeout()
+{
+    unsigned int timer_b = call_profile.inv_transaction_timeout ? call_profile.inv_transaction_timeout : B_TIMER;
+    return (timer_b + C_TIMER) / 1000 + (call_profile.ringing_timeout > 0 ? call_profile.ringing_timeout : 60);
+}
+
+void SBCCallLeg::notifyReferrer(int code, const string &reason)
+{
+    if (call_ctx->referrer_session.empty())
+        return;
+    AmSessionContainer::instance()->postEvent(call_ctx->referrer_session, new B2BNotifyEvent(code, reason));
+    call_ctx->referrer_session.clear();
+}
+
 void SBCCallLeg::sendReferNotify(int code, string &reason)
 {
     DBG("%s(%p) %d %s", FUNC_NAME, to_void(this), code, reason.c_str());
@@ -4263,10 +4292,11 @@ void SBCCallLeg::sendReferNotify(int code, string &reason)
 
     bool terminate_subscription = (code >= 200);
 
-    subs->sendReferNotify(dlg, last_refer_cseq, body, terminate_subscription);
+    subs->sendReferNotify(dlg, last_refer_cseq, body, terminate_subscription,
+                          terminate_subscription ? "noresource" : "");
 
     if (terminate_subscription) {
-        setTimer(YETI_REFER_TIMEOUT_TIMER, 3);
+        setTimer(YETI_REFER_TIMEOUT_TIMER, YETI_REFER_GRACE_TIMEOUT);
     }
 }
 
