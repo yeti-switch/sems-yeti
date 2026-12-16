@@ -291,6 +291,7 @@ struct SBCCallProfile : public AmObject
     int fake_ringing_timeout;
 
     unsigned int bleg_max_30x_redirects;
+    unsigned int redirect_depth = 0; // >0: profile created by SBCCallLeg::followRedirect() for the n-th redirect
     unsigned int bleg_max_transfers;
 
     bool auth_required;

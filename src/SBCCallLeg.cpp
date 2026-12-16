@@ -23,6 +23,7 @@
 #include "sip/parse_common.h"
 
 #include "HeaderFilter.h"
+#include "CallForwarding.h"
 #include "ParamReplacer.h"
 #include "SDPFilter.h"
 
@@ -1263,7 +1264,7 @@ void SBCCallLeg::applyAlegLoggerSettings(SBCCallProfile &profile)
     }
 }
 
-bool SBCCallLeg::process_suppress_early_media(AmSipReply &reply)
+bool SBCCallLeg::process_suppress_early_media(AmSipReply &reply, bool keep_181)
 {
     if (reply.code < 180 || reply.code >= 190)
         return false;
@@ -1301,6 +1302,12 @@ bool SBCCallLeg::process_suppress_early_media(AmSipReply &reply)
         }
     }
 
+    if (keep_181 && reply.code == 181) {
+        DBG("keep B->A reply 181 %s and clear body", reply.reason.c_str());
+        reply.body.clear();
+        return true;
+    }
+
     DBG("convert B->A reply %d %s to %d %s and clear body", reply.code, reply.reason.c_str(), 180, SIP_REPLY_RINGING);
 
     // patch code and reason
@@ -1309,6 +1316,114 @@ bool SBCCallLeg::process_suppress_early_media(AmSipReply &reply)
 
     // сlear body
     reply.body.clear();
+
+    return true;
+}
+
+void SBCCallLeg::process_181(AmSipReply &reply, bool &keep_181)
+{
+    keep_181 = false;
+
+    if (reply.code != 181)
+        return;
+
+    auto relay_181_mode_id = std::get<0>(yeti.gateways_cache_aleg.get_181_settings(call_profile.lega_gw_cache_id));
+
+    switch (relay_181_mode_id) {
+    case GatewaysCacheDataBase::SipSettings::RELAY_181_KEEP: keep_181 = true; break;
+    case GatewaysCacheDataBase::SipSettings::RELAY_181_AS_180:
+        DBG("convert B->A reply 181 %s to 180 %s", reply.reason.c_str(), SIP_REPLY_RINGING);
+        reply.code   = 180;
+        reply.reason = SIP_REPLY_RINGING;
+        break;
+    default: break;
+    }
+}
+
+/* Called in the A leg for a 301/302 from the current B leg. If the termination
+ * gateway lets Yeti follow redirects (redirect mode 'diversion'), queue a copy of
+ * the current profile that targets the Contact and carries a Diversion header,
+ * and optionally tell the originator with 181 Call Is Being Forwarded.
+ * onBLegRefused() then connects the copy like a rerouting attempt. */
+std::optional<GatewayDataBleg::RedirectSettings> SBCCallLeg::redirectSettings(const AmSipReply &reply)
+{
+    if (reply.cseq_method != SIP_METH_INVITE || !CallForwarding::is_followed_redirect_code(reply.code))
+        return std::nullopt;
+
+    auto profile = call_ctx->getCurrentProfile();
+    if (!profile)
+        return std::nullopt;
+
+    auto settings = yeti.gateways_cache_bleg.get_redirect_settings(profile->legb_gw_cache_id);
+    if (!settings || settings->mode_id != GatewayDataBleg::RedirectSettings::REDIRECT_MODE_DIVERSION)
+        return std::nullopt;
+
+    return settings;
+}
+
+bool SBCCallLeg::rejectRedirect(AmSipReply &reply)
+{
+    auto settings = redirectSettings(reply);
+    if (!settings)
+        return false;
+
+    auto profile = call_ctx->getCurrentProfile();
+    if (profile->redirect_depth < profile->bleg_max_30x_redirects &&
+        CallForwarding::redirect_target(reply.contact, settings->tel_uri_host))
+    {
+        return false;
+    }
+
+    DBG("redirect %d: not followed (%u of %u redirects done, Contact '%s')", reply.code, profile->redirect_depth,
+        profile->bleg_max_30x_redirects, reply.contact.c_str());
+
+    // as the SEMS core does when it may not follow a redirect
+    reply.code   = 403;
+    reply.reason = SIP_REPLY_REDIRECT_NOT_ALLOWED;
+    return true;
+}
+
+bool SBCCallLeg::followRedirect(const AmSipReply &reply)
+{
+    string redirect_diversion;
+    std::swap(redirect_diversion, call_ctx->redirect_diversion);
+
+    auto settings = redirectSettings(reply);
+    if (!settings)
+        return false;
+
+    auto profile = call_ctx->getCurrentProfile();
+    auto target  = CallForwarding::redirect_target(reply.contact, settings->tel_uri_host);
+    if (!target || profile->redirect_depth >= profile->bleg_max_30x_redirects)
+        return false;
+
+    // Diversion: the one the redirecting party sent, otherwise one for the redirected R-URI
+    string diversion = redirect_diversion;
+    if (diversion.empty()) {
+        if (auto diverting_uri = CallForwarding::diverting_uri(ruri); diverting_uri)
+            diversion = CallForwarding::build_diversion(diverting_uri.value(), settings->diversion_reason);
+    }
+
+    SBCCallProfile redirected(*profile);
+    redirected.redirect_depth++;
+    redirected.ruri = target.value();
+    redirected.ruri_host.clear();
+    redirected.next_hop.clear(); // send to the Contact, as the core does when it follows a redirect
+
+    if (!diversion.empty())
+        CallForwarding::add_diversion(redirected.append_headers_req, diversion);
+
+    DBG("redirect %d: follow to '%s' with Diversion '%s' (%u of %u)", reply.code, target->c_str(), diversion.c_str(),
+        redirected.redirect_depth, profile->bleg_max_30x_redirects);
+
+    call_ctx->profiles.insert(std::next(call_ctx->current_profile), std::move(redirected));
+
+    if (std::get<1>(yeti.gateways_cache_aleg.get_181_settings(call_profile.lega_gw_cache_id)) &&
+        call_ctx->initial_invite)
+    {
+        DBG("send 181 %s to the originator", SIP_REPLY_CALL_IS_BEING_FORWARDED);
+        dlg->reply(*call_ctx->initial_invite, 181, SIP_REPLY_CALL_IS_BEING_FORWARDED);
+    }
 
     return true;
 }
@@ -1804,6 +1919,17 @@ void SBCCallLeg::applyBProfile()
 
     redirects_allowed = call_profile.bleg_max_30x_redirects;
 
+    if (redirects_allowed > 0) {
+        auto redirect_settings = yeti.gateways_cache_bleg.get_redirect_settings(call_profile.legb_gw_cache_id);
+        if (redirect_settings &&
+            redirect_settings->mode_id == GatewayDataBleg::RedirectSettings::REDIRECT_MODE_DIVERSION)
+        {
+            // SEMS core passes 301/302 to the session unchanged. SBCCallLeg::followRedirect() handles them
+            DBG("redirects are followed by yeti with Diversion. disable redirects processing in the core");
+            redirects_allowed = static_cast<unsigned int>(-1);
+        }
+    }
+
     if (call_profile.auth_enabled) {
         // adding auth handler
         AmSessionEventHandlerFactory *uac_auth_f = AmPlugIn::instance()->getFactory4Seh("uac_auth");
@@ -2014,7 +2140,14 @@ std::optional<std::tuple<int, std::string>> SBCCallLeg::relayEvent(AmEvent *ev)
         // process_suppress_early_media() must be called before any reply.hdrs mutations by filtering/appending
         bool skip_sdp_processing = false;
         if (!a_leg) {
-            skip_sdp_processing = process_suppress_early_media(reply);
+            if (reply.cseq_method == SIP_METH_INVITE && CallForwarding::is_followed_redirect_code(reply.code)) {
+                // keep the Diversion of the redirecting party for followRedirect(), headers filtering may drop it
+                call_ctx->redirect_diversion = getHeader(reply.hdrs, SIP_HDR_DIVERSION);
+            }
+
+            bool keep_181 = false;
+            process_181(reply, keep_181);
+            skip_sdp_processing = process_suppress_early_media(reply, keep_181);
         }
 
         // apply header filters
@@ -3739,6 +3872,8 @@ void SBCCallLeg::onBLegRefused(AmSipReply &reply)
         return;
     }
 
+    rejectRedirect(reply);
+
     // save original destination reply code for stop_hunting lookup
     auto destination_reply_code = reply.code;
 
@@ -3760,12 +3895,14 @@ void SBCCallLeg::onBLegRefused(AmSipReply &reply)
                                intermediate_code, 0);
     cdr.update_aleg_reason(reply.reason, static_cast<int>(reply.code));
 
-    if (ct->stop_hunting(destination_reply_code, call_ctx->getOverrideId(false))) {
+    bool redirected = followRedirect(reply);
+
+    if (!redirected && ct->stop_hunting(destination_reply_code, call_ctx->getOverrideId(false))) {
         DBG("stop hunting");
         return;
     }
 
-    DBG("continue hunting");
+    DBG(redirected ? "follow redirect" : "continue hunting");
     // put current resources
     rctl.put(call_ctx->getResourceHandler(*call_ctx->getCurrentProfile()));
 
@@ -3780,6 +3917,10 @@ void SBCCallLeg::onBLegRefused(AmSipReply &reply)
     }
 
     auto profile = call_ctx->getCurrentProfile();
+
+    if (redirected && profile->redirect_depth && call_ctx->cdr) {
+        call_ctx->cdr->is_redirected = true;
+    }
 
     if (!call_ctx->cdr) {
         ERROR("[%s] logic error: no CDR after success chooseNextProfile(). "

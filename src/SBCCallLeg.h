@@ -177,7 +177,12 @@ class SBCCallLeg : public CallLeg, public CredentialHolder {
 
     void applyAlegLoggerSettings(SBCCallProfile &profile);
 
-    bool process_suppress_early_media(AmSipReply &reply);
+    bool process_suppress_early_media(AmSipReply &reply, bool keep_181);
+    void process_181(AmSipReply &reply, bool &keep_181);
+
+    std::optional<GatewayDataBleg::RedirectSettings> redirectSettings(const AmSipReply &reply);
+    bool                                             rejectRedirect(AmSipReply &reply);
+    bool                                             followRedirect(const AmSipReply &reply);
 
   public:
     SqlRouter       &router;
