@@ -12,6 +12,7 @@
 #include "yeti.h"
 
 #include "SBCCallControlAPI.h"
+#include "Q850.h"
 
 enum stir_shaken_attest_level_id { SS_ATTEST_A = 1, SS_ATTEST_B, SS_ATTEST_C };
 
@@ -97,6 +98,15 @@ class SBCCallLeg : public CallLeg, public CredentialHolder {
     string      push_notified_aor_id;
 
     struct timeval profile_request_start_time;
+
+    /* disconnect info as it was when leg B refused the call. When no route is left,
+     * the CDR is written and released before the reply is relayed to leg A,
+     * so the Q.850 Reason of that reply is chosen from this copy */
+    q850::DisconnectInfo q850_refused;
+    bool                 q850_refused_saved = false;
+
+    void q850AddReason(AmSipHeaderMap &hdrs, int reply_code, bool bye);
+    bool q850FillInfo(q850::DisconnectInfo &d);
 
     void setLogger(msg_logger *_logger);
 
@@ -288,6 +298,7 @@ class SBCCallLeg : public CallLeg, public CredentialHolder {
 
     void onSipReply(const AmSipRequest &req, const AmSipReply &reply, AmSipDialog::Status old_dlg_status) override;
     void onSendRequest(AmSipRequest &req, int &flags) override;
+    void onSendReply(const AmSipRequest &req, AmSipReply &reply, int &flags) override;
 
     virtual void onInitialReply(B2BSipReplyEvent *e) override;
 

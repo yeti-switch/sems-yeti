@@ -60,6 +60,7 @@ SBC - feature-wishlist
 
 #include "yeti.h"
 #include "SipCtrlInterface.h"
+#include "Q850.h"
 
 using std::map;
 
@@ -214,6 +215,20 @@ inline void answer_100_trying(const AmSipRequest &req, fake_logger *logger)
     }
 }
 
+/* Q.850 Reason on rejects sent before a call leg exists: global mode, cause by SIP code. */
+static void q850_static_reject(const AmSipRequest &req, unsigned int code, AmSipHeaderMap &hdrs)
+{
+    if (req.method != SIP_METH_INVITE || code < 300 || code == 401 || code == 407)
+        return;
+    auto &cfg  = q850::Config::instance();
+    int   mode = cfg.mode(0);
+    if (mode == q850::MODE_DISABLED || q850::has_q850_reason(hdrs))
+        return;
+    q850::Cause c;
+    if (q850::cause_for_reply(cfg, mode, 0, q850::DisconnectInfo(), static_cast<int>(code), c))
+        q850::add_reason(hdrs, c);
+}
+
 void SBCFactory::send_auth_error_reply(const AmSipRequest &req, AmArg &ret, int auth_feedback_code)
 {
     AmSipHeaderMap hdrs;
@@ -222,6 +237,7 @@ void SBCFactory::send_auth_error_reply(const AmSipRequest &req, AmArg &ret, int 
     }
     if (!arg2headers(ret[2], hdrs))
         ERROR("unexpected checkAuth reply: %s", AmArg::print(ret).c_str());
+    q850_static_reject(req, static_cast<unsigned int>(ret[0].asInt()), hdrs);
     AmSipDialog::reply_error(req, static_cast<unsigned int>(ret[0].asInt()), ret[1].asCStr(), hdrs);
     yeti->router.log_auth(req, false, ret, auth_feedback_code, 0);
 }
@@ -242,7 +258,9 @@ AmSession *SBCFactory::onInvite(const AmSipRequest &req, const string &, const m
     initial_invite_requests_counter.inc();
 
     if ((req.max_forwards - yeti->config.max_forwards_decrement) < 1) {
-        AmSipDialog::reply_error(req, 483, SIP_REPLY_TOO_MANY_HOPS);
+        AmSipHeaderMap q850_hdrs;
+        q850_static_reject(req, 483, q850_hdrs);
+        AmSipDialog::reply_error(req, 483, SIP_REPLY_TOO_MANY_HOPS, q850_hdrs);
         DBG("Max-Forwards:%d is too low. ci:%s remote:%s:%hu", req.max_forwards, req.callid.c_str(),
             req.remote_ip.c_str(), req.remote_port);
         return nullptr;
