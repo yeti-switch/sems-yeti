@@ -183,6 +183,7 @@ class SBCCallLeg : public CallLeg, public CredentialHolder {
     std::optional<GatewayDataBleg::RedirectSettings> redirectSettings(const AmSipReply &reply);
     bool                                             rejectRedirect(AmSipReply &reply);
     bool                                             followRedirect(const AmSipReply &reply);
+    void                                             addHistoryInfo(AmSipHeaderMap &req_hdrs);
 
   public:
     SqlRouter       &router;

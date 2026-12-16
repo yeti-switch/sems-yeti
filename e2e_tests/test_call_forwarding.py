@@ -17,6 +17,12 @@ gateways (etc/db_map/load_gateway_attributes_cache.json):
   30 - redirect mode diversion, transfer_tel_uri_host 127.0.0.1:15064
   31 - redirect mode diversion, redirect_diversion_reason user-busy
   32 - relay 181 kept, 33 - relay 181 as 180, 34 - send 181 on redirect
+  35 - History-Info and Diversion, 36 - History-Info instead of Diversion,
+  37 - redirect mode diversion with History-Info
+
+termination gateway (B-leg cache) history_info_send_mode_id: 0 no (default), 1 History-Info built
+from the Diversion headers of the INVITE (RFC 7044, RFC 6044 section 5), 2 the same and the
+Diversion headers removed
 """
 
 import pytest
@@ -30,6 +36,9 @@ GW_REDIRECT_DIVERSION_USER_BUSY = 31
 GW_RELAY_181_KEEP = 32
 GW_RELAY_181_AS_180 = 33
 GW_SEND_181_ON_REDIRECT = 34
+GW_HISTORY_INFO = 35
+GW_HISTORY_INFO_ONLY = 36
+GW_REDIRECT_HISTORY_INFO = 37
 TEL_TARGET_PORT = 15064  # transfer_tel_uri_host of gateway 30
 
 
@@ -95,6 +104,27 @@ def hangup(rpc, cdrs, caller, target):
 
 def diversions(req):
     return [v.strip() for h in req.header_all("diversion") for v in h.split(",")]
+
+
+def history_info(req):
+    return [v.strip() for h in req.header_all("history-info") for v in h.split(",")]
+
+
+def ruri_host(ruri):
+    return ruri.split("@", 1)[1].split(";")[0].split(":")[0]
+
+
+# routing profile Diversion headers: newest first, escaped CRLF separated
+ROUTING_DIVERSIONS = ('Diversion: "Office" <sip:100@pbx.example.com;user=phone>;reason=user-busy;counter=1'
+                      "\\r\\nDiversion: <tel:200>;reason=no-answer")
+
+
+def history_info_of_routing_diversions(ruri):
+    """RFC 6044 section 5: bottom Diversion first, each next entry with the cause for the reason
+    of the Diversion below it (no-answer 408, user-busy 486), the Request-URI last"""
+    return [f"<sip:200@{ruri_host(ruri)};user=phone>;index=1",
+            '"Office" <sip:100@pbx.example.com;user=phone;cause=408>;index=1.1',
+            f"<{ruri};cause=486>;index=1.1.1"]
 
 
 def test_core_redirect(rpc, routing, cdrs, caller, redirect, target):
@@ -233,3 +263,49 @@ def test_relay_181(rpc, routing, cdrs, caller, term_gw, aleg_gw, suppress, expec
     assert bool(r18x[0].body) == (not suppress), r18x[0].raw
     assert caller.bye().code == 200
     assert_call_cleaned_up(rpc, cdrs, caller, term_gw)
+
+
+def test_history_info_with_diversion(rpc, routing, cdrs, caller, term_gw):
+    reply = call(routing, caller, term_gw, legb_gw_cache_id=GW_HISTORY_INFO, append_headers_req=ROUTING_DIVERSIONS)
+    assert reply.code == 200, reply.raw
+    inv = term_gw.invite_req
+    assert diversions(inv) == ['"Office" <sip:100@pbx.example.com;user=phone>;reason=user-busy;counter=1',
+                               "<tel:200>;reason=no-answer"], inv.raw
+    assert history_info(inv) == history_info_of_routing_diversions(inv.ruri), inv.raw
+    assert caller.bye().code == 200
+    assert_call_cleaned_up(rpc, cdrs, caller, term_gw)
+
+
+def test_history_info_instead_of_diversion(rpc, routing, cdrs, caller, term_gw):
+    reply = call(routing, caller, term_gw, legb_gw_cache_id=GW_HISTORY_INFO_ONLY,
+                 append_headers_req=ROUTING_DIVERSIONS)
+    assert reply.code == 200, reply.raw
+    inv = term_gw.invite_req
+    assert diversions(inv) == [], inv.raw
+    assert history_info(inv) == history_info_of_routing_diversions(inv.ruri), inv.raw
+    assert caller.bye().code == 200
+    assert_call_cleaned_up(rpc, cdrs, caller, term_gw)
+
+
+@pytest.mark.parametrize("legb_gw", [None, GW_HISTORY_INFO])
+def test_history_info_not_sent(rpc, routing, cdrs, caller, term_gw, legb_gw):
+    """not configured, or nothing to build it from"""
+    fields = {"append_headers_req": ROUTING_DIVERSIONS} if legb_gw is None else {"legb_gw_cache_id": legb_gw}
+    reply = call(routing, caller, term_gw, **fields)
+    assert reply.code == 200, reply.raw
+    assert history_info(term_gw.invite_req) == [], term_gw.invite_req.raw
+    assert caller.bye().code == 200
+    assert_call_cleaned_up(rpc, cdrs, caller, term_gw)
+
+
+def test_history_info_on_redirect(rpc, routing, cdrs, caller, redirect, target):
+    """the redirect's Diversion gives the redirected Request-URI and the target as entries"""
+    gw = redirect(contact_of(target))
+    reply = call(routing, caller, gw, bleg_max_30x_redirects=1, legb_gw_cache_id=GW_REDIRECT_HISTORY_INFO)
+    assert reply.code == 200, reply.raw
+    assert history_info(gw.invite_req) == [], gw.invite_req.raw
+    inv = target.invite_req
+    assert diversions(inv) == [diversion_of(gw)], inv.raw
+    assert history_info(inv) == [f"<sip:term-user@{gw.ip}:{gw.port}>;index=1", f"<{inv.ruri};cause=302>;index=1.1"], \
+        inv.raw
+    hangup(rpc, cdrs, caller, target)

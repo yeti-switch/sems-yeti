@@ -156,6 +156,11 @@ GatewayDataBleg::GatewayDataBleg(GatewayIdType gateway_id, const AmArg &r)
 
     redirect_settings.tel_uri_host = tel_redirect_data.transfer_tel_uri_host;
 
+    // History-Info
+    const auto &history_info_send_mode_id_arg = r["history_info_send_mode_id"];
+    if (history_info_send_mode_id_arg.isNumber())
+        history_info_send_mode_id = history_info_send_mode_id_arg.asNumber<int>();
+
     // throttling
     auto &throttling_codes = r["throttling_codes"];
     if (!isArgArray(throttling_codes))
@@ -224,6 +229,8 @@ GatewayDataBleg::GatewayDataBleg::operator AmArg() const
     auto &redirect               = a["redirect"];
     redirect["mode"]             = RedirectSettings::mode2str(redirect_settings.mode_id);
     redirect["diversion_reason"] = redirect_settings.diversion_reason;
+
+    a["history_info_send_mode"] = CallForwarding::history_info_send_mode2str(history_info_send_mode_id);
 
     // throttling
     auto &throttling = a["throttling"];
@@ -368,6 +375,17 @@ GatewaysCacheBLeg::get_redirect_data(GatewayDataBleg::GatewayIdType gateway_id)
         return std::nullopt;
 
     return gw_it->second.tel_redirect_data;
+}
+
+int GatewaysCacheBLeg::get_history_info_send_mode(GatewayDataBleg::GatewayIdType gateway_id)
+{
+    AmLock lock(mutex);
+
+    auto gw_it = gateways.find(gateway_id);
+    if (gw_it == gateways.end())
+        return CallForwarding::HISTORY_INFO_NO_SEND;
+
+    return gw_it->second.history_info_send_mode_id;
 }
 
 std::optional<GatewayDataBleg::RedirectSettings>

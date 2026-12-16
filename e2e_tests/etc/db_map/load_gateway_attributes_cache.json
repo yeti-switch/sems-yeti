@@ -253,5 +253,63 @@
             "100rel"
         ],
         "send_181_on_redirect": true
+    },
+    {
+        "id": 35,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "history_info_send_mode_id": 1
+    },
+    {
+        "id": 36,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "history_info_send_mode_id": 2
+    },
+    {
+        "id": 37,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "redirect_mode_id": 1,
+        "history_info_send_mode_id": 1
     }
 ]

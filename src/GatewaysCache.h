@@ -254,6 +254,9 @@ struct GatewayDataBleg : public GatewaysCacheDataBase {
         }
     } redirect_settings;
 
+    // History-Info towards this gateway (CallForwarding::HistoryInfoSendModeId)
+    int history_info_send_mode_id = CallForwarding::HISTORY_INFO_NO_SEND;
+
     // RFC 5923: ';alias' in bleg Via
     bool enable_via_alias;
 
@@ -310,6 +313,9 @@ class GatewaysCacheBLeg : public GatewaysCacheBase<GatewayDataBleg> {
     std::optional<GatewayDataBleg::RedirectSettings> get_redirect_settings(GatewayDataBleg::GatewayIdType gateway_id);
     bool                                             is_via_alias_enabled(GatewayDataBleg::GatewayIdType gateway_id);
     std::optional<string>                            get_push_token(GatewayDataBleg::GatewayIdType gateway_id);
+
+    // CallForwarding::HistoryInfoSendModeId, HISTORY_INFO_NO_SEND for an unknown gateway
+    int get_history_info_send_mode(GatewayDataBleg::GatewayIdType gateway_id);
 
     void update_reply_stats(GatewayDataBleg::GatewayIdType gateway_id, const AmSipReply &reply);
     bool should_skip(GatewayDataBleg::GatewayIdType gateway_id, int now);

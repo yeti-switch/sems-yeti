@@ -79,6 +79,7 @@ TEST_F(YetiTest, CallForwardingGatewaySettings)
         {          "redirect_mode_id",              1 },
         { "redirect_diversion_reason",    "follow-me" },
         {     "transfer_tel_uri_host",  "tel.example" },
+        { "history_info_send_mode_id",              2 },
         // throttling parsing returns early; redirect settings must not depend on it
         {          "throttling_codes", AmArg{ "503" } }
     });
@@ -100,11 +101,16 @@ TEST_F(YetiTest, CallForwardingGatewaySettings)
 
     ASSERT_FALSE(bleg.get_redirect_settings(12).has_value());
 
+    ASSERT_EQ(bleg.get_history_info_send_mode(10), HISTORY_INFO_INSTEAD_OF_DIVERSION);
+    ASSERT_EQ(bleg.get_history_info_send_mode(11), HISTORY_INFO_NO_SEND);
+    ASSERT_EQ(bleg.get_history_info_send_mode(12), HISTORY_INFO_NO_SEND);
+
     AmArg arg, ret;
     arg.assertArray();
     bleg.info(arg, ret);
     ASSERT_EQ(ret["gateways"]["10"]["redirect"]["mode"].asCStr(), string("diversion"));
     ASSERT_EQ(ret["gateways"]["10"]["redirect"]["diversion_reason"].asCStr(), string("follow-me"));
+    ASSERT_EQ(ret["gateways"]["10"]["history_info_send_mode"].asCStr(), string("instead_of_diversion"));
     aleg.info(arg, ret);
     ASSERT_EQ(ret["gateways"]["1"]["sip"]["relay_181_mode_id"].asCStr(), string("as_180"));
     ASSERT_EQ(ret["gateways"]["1"]["sip"]["send_181_on_redirect"].asBool(), true);
@@ -138,4 +144,91 @@ TEST_F(YetiTest, CallForwardingAddDiversion)
     AmSipHeaderMap empty;
     add_diversion(empty, "<sip:1@a>;reason=unconditional;counter=1");
     ASSERT_EQ(getHeader(empty, "Diversion"), "<sip:1@a>;reason=unconditional;counter=1");
+}
+
+TEST_F(YetiTest, CallForwardingHistoryInfo)
+{
+    // RFC 6044 section 7.1: three diversions (newest first, one header with a list and one more header)
+    ASSERT_EQ(history_info({ "<sip:user3@example.com>;reason=unconditional;counter=1;privacy=off, "
+                             "<sip:user2@example.com>;reason=user-busy;counter=1;privacy=full",
+                             "<sip:user1@example.com>;reason=no-answer;counter=1;privacy=off" },
+                           "sip:target@example.com")
+                  .value(),
+              "<sip:user1@example.com>;index=1,"
+              "<sip:user2@example.com;cause=408?Privacy=history>;index=1.1,"
+              "<sip:user3@example.com;cause=486>;index=1.1.1,"
+              "<sip:target@example.com;cause=302>;index=1.1.1.1");
+
+    // display name kept, tel: becomes a SIP URI at the Request-URI host, unknown reason gives 404
+    ASSERT_EQ(history_info({ "\"Office\" <tel:+380441112233>;reason=user-busy", "<sip:100@pbx.example;user=phone>" },
+                           "sip:380501112233@10.0.0.1:5060;user=phone")
+                  .value(),
+              "<sip:100@pbx.example;user=phone>;index=1,"
+              "\"Office\" <sip:+380441112233@10.0.0.1;user=phone;cause=404>;index=1.1,"
+              "<sip:380501112233@10.0.0.1:5060;user=phone;cause=486>;index=1.1.1");
+
+    // a single Diversion with "deflection", URI headers of the Diversion dropped
+    ASSERT_EQ(history_info({ "<sip:200@a.example?X=1>;reason=deflection" }, "sip:300@b.example").value(),
+              "<sip:200@a.example>;index=1,<sip:300@b.example;cause=480>;index=1.1");
+
+    ASSERT_FALSE(history_info({}, "sip:300@b.example").has_value());
+    ASSERT_FALSE(history_info({ "" }, "sip:300@b.example").has_value());
+    ASSERT_FALSE(history_info({ "<mailto:a@b>;reason=user-busy" }, "sip:300@b.example").has_value());
+
+    ASSERT_EQ(string(history_info_send_mode2str(HISTORY_INFO_INSTEAD_OF_DIVERSION)), "instead_of_diversion");
+}
+
+TEST_F(YetiTest, CallForwardingApplyHistoryInfo)
+{
+    const string ruri = "sip:300@b.example";
+    const string div  = "<sip:200@a.example>;reason=unconditional;counter=1";
+    const string hi   = "<sip:200@a.example>;index=1,<sip:300@b.example;cause=302>;index=1.1";
+
+    {
+        // not configured
+        AmSipHeaderMap append, req;
+        append.emplace("Diversion", div);
+        ASSERT_FALSE(apply_history_info(HISTORY_INFO_NO_SEND, append, req, ruri));
+        ASSERT_FALSE(hasHeader(append, "History-Info"));
+    }
+    {
+        // with the Diversion headers from routing
+        AmSipHeaderMap append, req;
+        append.emplace("Diversion", div);
+        append.emplace("X-Other", "1");
+        ASSERT_TRUE(apply_history_info(HISTORY_INFO_WITH_DIVERSION, append, req, ruri));
+        ASSERT_EQ(getHeader(append, "History-Info"), hi);
+        ASSERT_EQ(getHeader(append, "Diversion"), div);
+    }
+    {
+        // instead of the Diversion headers: routing's and relayed ones are removed
+        AmSipHeaderMap append, req;
+        append.emplace("Diversion", div);
+        req.emplace("Diversion", "<sip:9@c.example>");
+        ASSERT_TRUE(apply_history_info(HISTORY_INFO_INSTEAD_OF_DIVERSION, append, req, ruri));
+        ASSERT_EQ(getHeader(append, "History-Info"), hi);
+        ASSERT_FALSE(hasHeader(append, "Diversion"));
+        ASSERT_FALSE(hasHeader(req, "Diversion"));
+    }
+    {
+        // no Diversion from routing: the relayed one is used
+        AmSipHeaderMap append, req;
+        req.emplace("Diversion", div);
+        ASSERT_TRUE(apply_history_info(HISTORY_INFO_WITH_DIVERSION, append, req, ruri));
+        ASSERT_EQ(getHeader(append, "History-Info"), hi);
+    }
+    {
+        // the request already carries History-Info: left alone, Diversion too
+        AmSipHeaderMap append, req;
+        append.emplace("Diversion", div);
+        req.emplace("History-Info", "<sip:1@x>;index=1");
+        ASSERT_FALSE(apply_history_info(HISTORY_INFO_INSTEAD_OF_DIVERSION, append, req, ruri));
+        ASSERT_TRUE(hasHeader(append, "Diversion"));
+        ASSERT_FALSE(hasHeader(append, "History-Info"));
+    }
+    {
+        // nothing to build from
+        AmSipHeaderMap append, req;
+        ASSERT_FALSE(apply_history_info(HISTORY_INFO_INSTEAD_OF_DIVERSION, append, req, ruri));
+    }
 }
