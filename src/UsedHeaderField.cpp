@@ -131,7 +131,8 @@ void UsedHeaderField::serialize_nameaddr(const sip_nameaddr &na, AmArg &ret) con
 
         ret["n"] = na.name.len ? strip_dquotes(na.name) : AmArg();
 
-        ret["p"] = na.uri.port;
+        // the parser sets the default port when there is none: relay only an explicit one
+        ret["p"] = na.uri.port_str.len ? AmArg(na.uri.port) : AmArg();
         ret["u"] = na.uri.user.len ? c2stlstr(na.uri.user) : AmArg();
         ret["h"] = na.uri.host.len ? c2stlstr(na.uri.host) : AmArg();
         break;
