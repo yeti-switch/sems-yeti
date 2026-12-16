@@ -20,6 +20,7 @@
 
 #include "cfg/yeti_opts.h"
 #include "cfg/statistics_opts.h"
+#include "Q850.h"
 
 #include <string.h>
 #include <ctime>
@@ -552,6 +553,28 @@ void Yeti::initCfgTimerMappings()
             return yeti_routing_db_query("SELECT * FROM load_disconnect_code_rewrite_overrides()", key);
         }, [&](const PGResponse &e) {
             CodesTranslator::instance()->load_disconnect_code_rewrite_overrides(e.result);
+        } }
+    },
+    // Q.850 Reason generation
+    { "translations.q850_modes",
+        { [&](const string &key) {
+            return yeti_routing_db_query("SELECT * FROM load_q850_modes()", key);
+        }, [&](const PGResponse &e) {
+            q850::Config::instance().load_modes(e.result);
+        } }
+    },
+    { "translations.q850_codes",
+        { [&](const string &key) {
+            return yeti_routing_db_query("SELECT * FROM load_q850_codes()", key);
+        }, [&](const PGResponse &e) {
+            q850::Config::instance().load_codes(e.result);
+        } }
+    },
+    { "translations.q850_code_overrides",
+        { [&](const string &key) {
+            return yeti_routing_db_query("SELECT * FROM load_q850_code_overrides()", key);
+        }, [&](const PGResponse &e) {
+            q850::Config::instance().load_code_overrides(e.result);
         } }
     },
     // CodecsGroups

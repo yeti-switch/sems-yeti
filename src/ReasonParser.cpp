@@ -276,6 +276,25 @@ void ReasonParser::parse_headers(const AmSipHeaderMap &hdrs)
         parse_reason(it->second, 0, it->second.size());
 }
 
+bool ReasonParser::get_q850(int &cause, std::string &text) const
+{
+    if (!q850_reason.parsed)
+        return false;
+
+    cause = q850_reason.cause;
+
+    // the text is kept as received: unescape quoted-pairs (RFC 3261 25.1)
+    const auto &raw = q850_reason.text;
+    text.clear();
+    text.reserve(raw.size());
+    for (size_t i = 0; i < raw.size(); i++) {
+        if (raw[i] == '\\' && i + 1 < raw.size())
+            i++;
+        text.push_back(raw[i]);
+    }
+    return true;
+}
+
 bool ReasonParser::has_data(const YetiCfg::headers_processing_config::leg_reasons &cfg)
 {
     return (sip_reason.parsed && cfg.add_sip_reason) || (q850_reason.parsed && cfg.add_q850_reason);
