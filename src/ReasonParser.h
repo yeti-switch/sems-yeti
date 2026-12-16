@@ -23,6 +23,10 @@ class ReasonParser {
     void parse_reason(const std::string &hdrs, size_t reason_begin, size_t reason_end);
 
   public:
+    /* Q.850 cause and text, with the quoted-pairs of the text resolved.
+     * false if no Q.850 Reason was parsed */
+    bool get_q850(int &cause, std::string &text) const;
+
     void parse_headers(const AmSipHeaderMap &hdrs);
 
     bool has_data(const YetiCfg::headers_processing_config::leg_reasons &cfg);
