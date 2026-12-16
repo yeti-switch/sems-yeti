@@ -587,6 +587,7 @@ bool SBCCallProfile::readFromTuple(const AmArg &t, const string &local_tag, cons
 
     suppress_early_media      = DbAmArg_hash_get_bool_optional(t, "suppress_early_media");
     force_one_way_early_media = DbAmArg_hash_get_bool(t, "force_one_way_early_media", false);
+    aleg_send_181             = DbAmArg_hash_get_bool(t, "aleg_send_181", false);
     fake_ringing_timeout      = DbAmArg_hash_get_int(t, "fake_180_timer", 0);
 
     aleg_rel100_mode_id = DbAmArg_hash_get_int(t, "aleg_rel100_mode_id", -1);

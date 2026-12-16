@@ -3372,6 +3372,12 @@ void SBCCallLeg::onRoutingReady()
     CallLeg::onInvite(aleg_modified_req);
 
     if (getCallStatus() == Disconnected) {
+        // routing treated the number rewrite as a forward (customers auth setting)
+        if (call_profile.aleg_send_181 && call_ctx && call_ctx->initial_invite) {
+            DBG("send 181 %s to the originator", SIP_REPLY_CALL_IS_BEING_FORWARDED);
+            dlg->reply(*call_ctx->initial_invite, 181, SIP_REPLY_CALL_IS_BEING_FORWARDED);
+        }
+
         // no CC module connected a callee yet
         // connect to the B leg(s) using modified request
         connectCallee(to, ruri, from, aleg_modified_req, modified_req, callee_dlg.release());

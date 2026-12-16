@@ -196,6 +196,7 @@ struct SBCCallProfile : public AmObject
 
     std::optional<bool> suppress_early_media;
     bool                force_one_way_early_media;
+    bool                aleg_send_181; // routing: the number rewrite is a forward, tell the originator
 
     vector<FilterEntry> headerfilter_a2b;
     vector<FilterEntry> headerfilter_b2a;
@@ -431,6 +432,7 @@ struct SBCCallProfile : public AmObject
         , aleg_radius_acc_profile_id(0)
         , bleg_radius_acc_profile_id(0)
         , force_one_way_early_media(false)
+        , aleg_send_181(false)
         , aleg_relay_prack(false)
         , bleg_relay_prack(false)
         , aleg_relay_reinvite(true)

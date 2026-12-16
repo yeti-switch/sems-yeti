@@ -20,6 +20,9 @@ gateways (etc/db_map/load_gateway_attributes_cache.json):
   35 - History-Info and Diversion, 36 - History-Info instead of Diversion,
   37 - redirect mode diversion with History-Info
 
+routing profile aleg_send_181: routing treated the number rewrite as a forward (customers auth
+setting); the A leg sends '181 Call Is Being Forwarded' to the caller before it connects the B leg
+
 termination gateway (B-leg cache) history_info_send_mode_id: 0 no (default), 1 History-Info built
 from the Diversion headers of the INVITE (RFC 7044, RFC 6044 section 5), 2 the same and the
 Diversion headers removed
@@ -309,3 +312,19 @@ def test_history_info_on_redirect(rpc, routing, cdrs, caller, redirect, target):
     assert history_info(inv) == [f"<sip:term-user@{gw.ip}:{gw.port}>;index=1", f"<{inv.ruri};cause=302>;index=1.1"], \
         inv.raw
     hangup(rpc, cdrs, caller, target)
+
+
+@pytest.mark.parametrize("send_181", [True, False, None])
+def test_send_181_on_number_rewrite(rpc, routing, cdrs, caller, term_gw, send_181):
+    fields = {} if send_181 is None else {"aleg_send_181": send_181}
+    reply = call(routing, caller, term_gw, **fields)
+    assert reply.code == 200, reply.raw
+    r181 = [r for r in caller.provisional if r.code == 181]
+    if send_181:
+        assert len(r181) == 1 and r181[0].reason == "Call Is Being Forwarded", caller.provisional
+        assert caller.provisional.index(r181[0]) == min(
+            i for i, r in enumerate(caller.provisional) if r.code > 100), "181 is the first 18x"
+    else:
+        assert r181 == [], caller.provisional
+    assert caller.bye().code == 200
+    assert_call_cleaned_up(rpc, cdrs, caller, term_gw)
