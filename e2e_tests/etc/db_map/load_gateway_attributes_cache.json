@@ -156,5 +156,160 @@
             "",
             "X-Transfer-C: 3\\r\\n"
         ]
+    },
+    {
+        "id": 30,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "redirect_mode_id": 1,
+        "transfer_tel_uri_host": "127.0.0.1:15064"
+    },
+    {
+        "id": 31,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "redirect_mode_id": 1,
+        "redirect_diversion_reason": "user-busy"
+    },
+    {
+        "id": 32,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "relay_181_mode_id": 1
+    },
+    {
+        "id": 33,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "relay_181_mode_id": 2
+    },
+    {
+        "id": 34,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "send_181_on_redirect": true
+    },
+    {
+        "id": 35,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "history_info_send_mode_id": 1
+    },
+    {
+        "id": 36,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "history_info_send_mode_id": 2
+    },
+    {
+        "id": 37,
+        "allowed_methods": [
+            "INVITE",
+            "ACK",
+            "BYE",
+            "CANCEL",
+            "OPTIONS",
+            "NOTIFY",
+            "INFO",
+            "UPDATE",
+            "PRACK"
+        ],
+        "supported_tags": [
+            "timer",
+            "100rel"
+        ],
+        "redirect_mode_id": 1,
+        "history_info_send_mode_id": 1
     }
 ]

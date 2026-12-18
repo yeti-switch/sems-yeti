@@ -54,6 +54,9 @@ struct CallCtx {
     string referrer_session;
     bool   transfer_intermediate_state;
 
+    // Diversion of the last 301/302 from the termination side, before headers filtering (redirect mode 'diversion')
+    string redirect_diversion;
+
     AmSdp bleg_initial_offer;
 
     string lega_resource_handler;
