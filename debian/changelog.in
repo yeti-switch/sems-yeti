@@ -1,3 +1,9 @@
+sems-yeti (1.15.20) stable; urgency=medium
+  * sdp_filter: preserve avoid_transcoding codecs order on local SDP offers processing
+  * fix push tokens events racing
+  * libsems1.226
+ -- dev <dev@yeti-switch.org>  Fri, 18 Dec 2026 19:55:50 +0200
+
 sems-yeti (1.15.19) stable; urgency=medium
   * options_prober,registrar_client,call_profile: support any realm for UAC auth if not configured (empty)
   * libsems1.225
