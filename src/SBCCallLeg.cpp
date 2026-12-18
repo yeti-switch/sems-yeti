@@ -1109,7 +1109,7 @@ void SBCCallLeg::process_push_token_profile(SBCCallProfile &p, const string &pus
     AmShallowUriParser from_uri;
     // the From header as the caller sent it. the profile's own From is still a template ($Oi, ...) here
     if (!from_uri.parse_nameaddr(aleg_modified_req.from)) {
-        ERROR("Error parsing From-URI '%s'", from.c_str());
+        ERROR("Error parsing From-URI '%s'", aleg_modified_req.from.c_str());
         throw AmSession::Exception(500, SIP_REPLY_SERVER_INTERNAL_ERROR);
     }
 
