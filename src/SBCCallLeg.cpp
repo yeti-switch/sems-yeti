@@ -160,7 +160,7 @@ SBCCallLeg::SBCCallLeg(fake_logger *early_logger, OriginationPreAuth::Reply &ip_
     , logger(nullptr)
     , sensor(nullptr)
     , memory_logger_enabled(false)
-    , waiting_for_location(false)
+    , push_wait_state(PUSH_NOT_SENT)
     , router(yeti.router)
     , cdr_list(yeti.cdr_list)
     , rctl(yeti.rctl)
@@ -1202,7 +1202,7 @@ void SBCCallLeg::process_push_token_profile(SBCCallProfile &p, const string &pus
     }
 
     push_notified_aor_id = aor_id;
-    waiting_for_location = true;
+    push_wait_state      = PUSH_WAITING;
 
     // send push
     DBG3("data: %s", http_event->data.c_str());
@@ -1319,11 +1319,17 @@ void SBCCallLeg::onSipRegistrarResolveResponse(const SipRegistrarResolveResponse
 
     getCtx_void;
 
+    if (push_wait_state == PUSH_WAIT_ENDED) {
+        // posted by the registrar before it got the unsubscribe of a failed push. the call is processed already
+        DBG("%s registrar reply after the push wait ended. ignore it", getLocalTag().c_str());
+        return;
+    }
+
     auto &profiles = call_ctx->profiles;
 
-    if (waiting_for_location) {
+    if (push_wait_state == PUSH_WAITING) {
         // the reply to the subscription made in process_push_token_profile
-        waiting_for_location = false;
+        push_wait_state = PUSH_WAIT_ENDED;
         if (e.aors.empty()) {
             INFO("%s no registration of aor %s within the push wait. process the call as not registered",
                  getLocalTag().c_str(), push_notified_aor_id.c_str());
@@ -1488,7 +1494,7 @@ void SBCCallLeg::onHttpPostResponse(const HttpPostResponseEvent &e)
     if (e.token != PUSH_HTTP_EVENT_TOKEN)
         return;
 
-    if (!waiting_for_location) {
+    if (push_wait_state != PUSH_WAITING) {
         DBG("push notification reply after the wait for the registration ended. ignore it");
         return;
     }
