@@ -217,6 +217,16 @@ vector<SdpMedia> &CallCtx::get_other_negotiated_media(bool a_leg)
         return aleg_negotiated_media;
 }
 
+vector<SdpMedia> &CallCtx::get_self_last_answer_media(bool a_leg)
+{
+    return a_leg ? aleg_last_answer_media : bleg_last_answer_media;
+}
+
+vector<SdpMedia> &CallCtx::get_other_last_answer_media(bool a_leg)
+{
+    return a_leg ? bleg_last_answer_media : aleg_last_answer_media;
+}
+
 CallCtx::CallCtx(SqlRouter &router)
     : references(0)
     , initial_invite(NULL)

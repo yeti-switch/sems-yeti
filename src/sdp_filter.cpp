@@ -328,7 +328,7 @@ int filter_arrange_SDP(AmSdp &sdp, const std::vector<SdpPayload> &static_payload
 
     DBG_SDP(sdp, "filter_arrange_SDP_in");
 
-    for (vector<SdpMedia>::iterator m_it = sdp.media.begin(); m_it != sdp.media.end(); m_it++) { // iterate over
+    for (vector<SdpMedia>::iterator m_it = sdp.media.begin(); m_it != sdp.media.end(); ++m_it) { // iterate over
                                                                                                  // SdpMedia
         vector<SdpPayload> new_pl;
         SdpMedia          &media = *m_it;
@@ -381,7 +381,7 @@ int filter_arrange_SDP(AmSdp &sdp, const std::vector<SdpPayload> &static_payload
             media_line_left = true;
         }
 
-        media.payloads = new_pl;
+        media.payloads = std::move(new_pl);
     }
 
     DBG_SDP(sdp, "filter_arrange_SDP_out");
@@ -465,7 +465,7 @@ inline void reduce_codecs_to_single(std::vector<SdpMedia> &media)
         for (std::vector<SdpPayload>::const_iterator p_it = m.payloads.begin(); p_it != m.payloads.end(); p_it++) {
             add_codec(new_pl, *p_it, true);
         }
-        m.payloads = new_pl;
+        m.payloads = std::move(new_pl);
     }
 }
 
@@ -507,6 +507,9 @@ int processSdpOffer(SBCCallLeg *call, SBCCallProfile &call_profile, AmMimeBody &
                     vector<SdpMedia> &negotiated_media, int static_codecs_id, bool local, bool single_codec)
 {
     DBG("processSdpOffer() method = %s", method.c_str());
+
+    auto a_leg    = call->isALeg();
+    auto call_ctx = call->getCallCtx();
 
     AmMimeBody *sdp_body = body.hasContentType(SIP_APPLICATION_SDP);
     if (!sdp_body)
@@ -556,6 +559,46 @@ int processSdpOffer(SBCCallLeg *call, SBCCallProfile &call_profile, AmMimeBody &
     if (0 != res) {
         return res;
     }
+
+    if (local && call_profile.avoid_transcoding && call_ctx) {
+        // fix for local reinvites to keep order modified by avoid_transcoding because of remote sdp on other leg
+
+        const auto &last_answer_media = a_leg ? call_ctx->aleg_last_answer_media : call_ctx->bleg_last_answer_media;
+
+        DBG_SDP_MEDIA(last_answer_media, "processSdpOffer_last_answer_media");
+
+        auto other_m = last_answer_media.begin();
+
+        for (auto m = sdp.media.begin(); m != sdp.media.end() && other_m != last_answer_media.end(); ++m, ++other_m) {
+            if (m->type != other_m->type || m->type != MT_AUDIO)
+                break;
+
+            // sort m paylaods in order of paylaods in other_m. put not matched ones in m to the tail
+
+            vector<SdpPayload> new_pl;
+            auto              &payloads       = m->payloads;
+            const auto        &other_payloads = other_m->payloads;
+
+            // add payloads both from m and other_m to new_pl ordered by other_m
+            for (const auto &other_p : other_payloads) {
+                auto p = findPayload(payloads, other_p, m->transport);
+                if (p) {
+                    new_pl.push_back(*p);
+                }
+            }
+
+            // add tail with payloads from m which not exist in other_m
+            for (const auto &p : payloads) {
+                if (!findPayload(other_payloads, p, m->transport))
+                    new_pl.push_back(p);
+            }
+
+            payloads = std::move(new_pl);
+        }
+
+        DBG_SDP(sdp, "processSdpOffer_post_sorting");
+    }
+
     filterSDPalines(sdp, call_profile.sdpalinesfilter);
 
     res = filterNoAudioStreams(sdp, call_profile.filter_noaudio_streams);
@@ -586,8 +629,7 @@ int processSdpOffer(SBCCallLeg *call, SBCCallProfile &call_profile, AmMimeBody &
                 return FC_INVALID_MEDIA_TRANSPORT;
             }
 
-            const auto &media_transport =
-                call->isALeg() ? call_profile.aleg_media_transport : call_profile.bleg_media_transport;
+            const auto &media_transport = a_leg ? call_profile.aleg_media_transport : call_profile.bleg_media_transport;
 
             if (offer_media_transport_no_avpf != media_transport) {
                 DBG("got offer media transport %s while expected %s%s", transport_p_2_str(first_media.transport).data(),
@@ -597,7 +639,7 @@ int processSdpOffer(SBCCallLeg *call, SBCCallProfile &call_profile, AmMimeBody &
 #ifdef WITH_ZRTP
             if (TP_RTPAVP == offer_media_transport_no_avpf) {
                 const auto &zrtp_enabled =
-                    call->isALeg() ? call_profile.aleg_media_allow_zrtp : call_profile.bleg_media_allow_zrtp;
+                    a_leg ? call_profile.aleg_media_allow_zrtp : call_profile.bleg_media_allow_zrtp;
                 if (zrtp_enabled && !first_media.zrtp_hash.is_use) {
                     DBG("got SDP offer without zrtp_hash while ZRTP is enabled for leg");
                     return FC_INVALID_MEDIA_TRANSPORT;
@@ -610,8 +652,12 @@ int processSdpOffer(SBCCallLeg *call, SBCCallProfile &call_profile, AmMimeBody &
     // save negotiated result for the future usage
     negotiated_media = sdp.media;
 
+    if (call_ctx) {
+        call_ctx->get_self_last_answer_media(a_leg) = sdp.media;
+    }
+
     DBG_SDP_PAYLOAD(static_codecs_filter, "static_codecs_filter");
-    DBG_SDP(sdp, "negotiateRequestSdp");
+    DBG_SDP(sdp, "processSdpOffer_out");
 
     apply_sdp_to_body(body, sdp_body, sdp, false);
 
@@ -1029,6 +1075,10 @@ int processSdpAnswer(SBCCallLeg *call, _AmSipMsgInDlg &sip_msg, AmMimeBody &body
         throw InternalException(DC_REPLY_SDP_PARSING_FAILED, override_id);
     }
 
+    if (call_ctx) {
+        call_ctx->get_self_last_answer_media(a_leg) = sdp.media;
+    }
+
     DBG_SDP_MEDIA(negotiated_media, "processSdpAnswer_negotiated_media");
     DBG_SDP_MEDIA(sdp.media, "processSdpAnswer_in");
 
@@ -1051,6 +1101,10 @@ int processSdpAnswer(SBCCallLeg *call, _AmSipMsgInDlg &sip_msg, AmMimeBody &body
     DBG_SDP_MEDIA(sdp.media, "processSdpAnswer_out");
 
     negotiated_media = sdp.media;
+
+    if (call_ctx) {
+        call_ctx->get_other_last_answer_media(a_leg) = sdp.media;
+    }
 
     apply_sdp_to_body(body, sdp_body, sdp, true /* TODO: get it from the callprofile */);
 

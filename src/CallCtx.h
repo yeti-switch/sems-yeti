@@ -38,13 +38,18 @@ struct CallCtx {
     list<SBCCallProfile>           profiles;
     list<SBCCallProfile>::iterator current_profile;
     AmSipRequest                  *initial_invite;
-    vector<SdpMedia>               aleg_negotiated_media;
-    vector<SdpMedia>               bleg_negotiated_media;
-    bool                           SQLexception;
-    bool                           on_hold;
-    bool                           bleg_early_media_muted;
-    bool                           ringing_timeout;
-    bool                           ringing_sent;
+
+    vector<SdpMedia> aleg_negotiated_media;
+    vector<SdpMedia> bleg_negotiated_media;
+
+    vector<SdpMedia> aleg_last_answer_media;
+    vector<SdpMedia> bleg_last_answer_media;
+
+    bool SQLexception;
+    bool on_hold;
+    bool bleg_early_media_muted;
+    bool ringing_timeout;
+    bool ringing_sent;
 
     string referrer_session;
     bool   transfer_intermediate_state;
@@ -72,6 +77,8 @@ struct CallCtx {
 
     vector<SdpMedia> &get_self_negotiated_media(bool a_leg);
     vector<SdpMedia> &get_other_negotiated_media(bool a_leg);
+    vector<SdpMedia> &get_self_last_answer_media(bool a_leg);
+    vector<SdpMedia> &get_other_last_answer_media(bool a_leg);
 
     ResourceList &getCurrentResourceList();
     int           getOverrideId(bool aleg = true);
