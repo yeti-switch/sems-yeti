@@ -6,6 +6,7 @@
 #include "CodecsGroup.h"
 #include "CodesTranslator.h"
 #include "CallLeg.h"
+#include "codec_params.h"
 
 #define DBG_SDP_PROCESSING
 
@@ -555,6 +556,12 @@ int processSdpOffer(SBCCallLeg *call, SBCCallProfile &call_profile, AmMimeBody &
     auto               ptime                = codecs_group.get_ptime();
     vector<SdpPayload> static_codecs_filter = codecs_group.get_payloads();
 
+    // payload types whose codec parameters SEMS cannot handle
+    if (call_profile.rtprelay_enabled && !codec_params::drop_unsupported(sdp)) {
+        DBG("processSdpOffer(): no codec left with parameters SEMS supports");
+        return FC_CODECS_NOT_MATCHED;
+    }
+
     res = filter_arrange_SDP(sdp, static_codecs_filter, false, call_profile.rtprelay_enabled ? ptime : 0);
     if (0 != res) {
         return res;
@@ -814,11 +821,17 @@ int filterSdpOffer(SBCCallLeg *call, _AmSipMsgInDlg &sip_msg, SBCCallProfile &ca
     auto                     ptime         = codecs_group.get_ptime();
     std::vector<SdpPayload> &static_codecs = codecs_group.get_payloads();
 
+    const AmSdp incoming_sdp = sdp; // codec parameters of the incoming offer
+
     res = filter_arrange_SDP(sdp, static_codecs,
                              call_profile.rtprelay_enabled /*  do not add new codecs if media proxifying is disabled */,
                              call_profile.rtprelay_enabled ? ptime : 0);
     if (0 != res)
         return res;
+
+    // codec parameters: the codec group's, merged with the incoming offer's
+    if (call_profile.rtprelay_enabled)
+        codec_params::offer_fmtp(sdp, incoming_sdp, static_codecs);
 
     if (call_profile.rtprelay_enabled) {
         fixDynamicPayloads(sdp, negotiated_media);
@@ -1086,8 +1099,16 @@ int processSdpAnswer(SBCCallLeg *call, _AmSipMsgInDlg &sip_msg, AmMimeBody &body
         normalizeSDP(sdp);
         call->normalizeSdpVersion(sdp.origin.sessV, sip_msg.cseq, false);
 
+        const vector<SdpMedia> received_media = sdp.media;
         filterSdpAnswerMedia(call, negotiated_media, sdp.media, noaudio_streams_filtered,
                              call_profile.avoid_transcoding, single_codec);
+
+        // codec parameters of the answer by the codecs' rules
+        {
+            CodecsGroupEntry codecs_group;
+            CodecsGroups::instance()->get(static_codecs_id, codecs_group);
+            codec_params::answer_fmtp(sdp.media, received_media, codecs_group.get_payloads());
+        }
 
         fixDynamicPayloads(sdp, &negotiated_media);
 
