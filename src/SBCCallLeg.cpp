@@ -40,6 +40,7 @@
 #include "ampi/HttpClientAPI.h"
 #include "ampi/SipRegistrarApi.h"
 #include "cfg/yeti_opts.h"
+#include "Q850.h"
 
 using namespace std;
 
@@ -2662,12 +2663,64 @@ void SBCCallLeg::onSendRequest(AmSipRequest &req, int &flags)
         }
     }
 
+    if (req.method == SIP_METH_BYE)
+        q850AddReason(req.hdrs, 0, true);
+
     if (nullptr != auth) {
         DBG("auth->onSendRequest cseq = %d", req.cseq);
         auth->onSendRequest(req, flags);
     }
 
     CallLeg::onSendRequest(req, flags);
+}
+
+void SBCCallLeg::onSendReply(const AmSipRequest &req, AmSipReply &reply, int &flags)
+{
+    // final error reply to the originator's initial INVITE
+    if (a_leg && reply.code >= 300 && req.method == SIP_METH_INVITE && req.to_tag.empty())
+        q850AddReason(reply.hdrs, static_cast<int>(reply.code), false);
+
+    CallLeg::onSendReply(req, reply, flags);
+}
+
+void SBCCallLeg::q850AddReason(AmSipHeaderMap &hdrs, int reply_code, bool bye)
+{
+    auto &cfg       = q850::Config::instance();
+    int   policy_id = call_ctx ? call_ctx->getOverrideId(a_leg) : 0;
+    int   mode      = cfg.mode(policy_id);
+    if (mode != q850::MODE_RELAY && mode != q850::MODE_GENERATE)
+        return;
+    if (q850::has_q850_reason(hdrs))
+        return; // keep a Q.850 Reason that is already there
+
+    q850::DisconnectInfo d;
+    if (!q850FillInfo(d) && !bye && q850_refused_saved)
+        d = q850_refused; // the CDR is already written, use what it had when leg B refused
+
+    q850::Cause c;
+    if (bye ? !q850::cause_for_bye(cfg, mode, policy_id, d, a_leg, c)
+            : !q850::cause_for_reply(cfg, mode, policy_id, d, reply_code, c))
+        return;
+
+    q850::add_reason(hdrs, c);
+    DBG("%s q850: %s leg%s policy %d mode %s initiator %d code_id %u -> cause %d", getLocalTag().c_str(),
+        bye ? "BYE" : "reply", a_leg ? "A" : "B", policy_id, q850::mode2str(mode), d.initiator, d.internal_code_id,
+        c.cause);
+}
+
+bool SBCCallLeg::q850FillInfo(q850::DisconnectInfo &d)
+{
+    Cdr *cdr = call_ctx ? call_ctx->cdr.get() : nullptr;
+    if (!cdr)
+        return false;
+    if (cdr->disconnect_initiator_writed)
+        d.initiator = cdr->disconnect_initiator;
+    d.internal_code_id = static_cast<unsigned int>(cdr->disconnect_internal_code_id);
+    d.internal_code    = cdr->disconnect_internal_code;
+    d.bleg_code        = cdr->disconnect_code;
+    cdr->aleg_reasons.get_q850(d.aleg_received.cause, d.aleg_received.text);
+    cdr->bleg_reasons.get_q850(d.bleg_received.cause, d.bleg_received.text);
+    return true;
 }
 
 void SBCCallLeg::onRemoteDisappeared(const AmSipReply &reply)
@@ -3779,6 +3832,10 @@ void SBCCallLeg::onBLegRefused(AmSipReply &reply)
     cdr.update_internal_reason(reply.local_reply ? DisconnectByTS : DisconnectByDST, intermediate_reason,
                                intermediate_code, 0);
     cdr.update_aleg_reason(reply.reason, static_cast<int>(reply.code));
+
+    // keep the disconnect info for the Q.850 Reason, chooseNextProfile() may write and release the CDR
+    q850_refused       = q850::DisconnectInfo();
+    q850_refused_saved = q850FillInfo(q850_refused);
 
     if (ct->stop_hunting(destination_reply_code, call_ctx->getOverrideId(false))) {
         DBG("stop hunting");

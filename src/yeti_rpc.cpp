@@ -23,6 +23,7 @@
 #include "CodecsGroup.h"
 #include "Sensors.h"
 #include "yeti_version.h"
+#include "Q850.h"
 
 #include <cstdio>
 
@@ -567,6 +568,7 @@ void YetiRpc::GetConfig(const AmArg &args, AmArg &ret)
     router.getConfig(ret["router"]);
 
     CodesTranslator::instance()->GetConfig(ret["translator"]);
+    q850::Config::instance().getInfo(ret["q850"]);
     rctl.GetConfig(ret["resources_control"]);
     CodecsGroups::instance()->GetConfig(ret["codecs_groups"]);
 }
