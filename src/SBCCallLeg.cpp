@@ -1,4 +1,5 @@
 #include "SBCCallLeg.h"
+#include "codec_params.h"
 
 #include "SBCCallControlAPI.h"
 
@@ -2835,6 +2836,14 @@ void SBCCallLeg::updateLocalSdp(AmSdp &sdp, const string &sip_msg_method, unsign
         CallLeg::updateLocalSdp(sdp, sip_msg_method, sip_msg_cseq);
     } catch (const AmSession::NoFreeRtpPortsException &) {
         throw InternalException(DC_NO_FREE_RTP_PORTS, call_ctx->getOverrideId(a_leg));
+    }
+
+    // with SEMS's addresses in: b= lines and a=3gpp_mtsi_app_adapt for the
+    // media SEMS terminates (codec_params::finalize)
+    if (getRtpRelayMode() != RTP_Direct) {
+        bool answer =
+            dlg->getOAState() == AmOfferAnswer::OA_OfferRecved || dlg->isOASubsequentSDP(sip_msg_cseq, sip_msg_method);
+        codec_params::finalize(sdp, answer ? &dlg->getRemoteSdp() : nullptr);
     }
 }
 

@@ -606,7 +606,12 @@ int processSdpOffer(SBCCallLeg *call, SBCCallProfile &call_profile, AmMimeBody &
         DBG_SDP(sdp, "processSdpOffer_post_sorting");
     }
 
-    filterSDPalines(sdp, call_profile.sdpalinesfilter);
+    {
+        // SEMS reads a=3gpp_mtsi_app_adapt itself
+        auto keep = codec_params::save_sems_attributes(sdp);
+        filterSDPalines(sdp, call_profile.sdpalinesfilter);
+        codec_params::restore_sems_attributes(sdp, keep);
+    }
 
     res = filterNoAudioStreams(sdp, call_profile.filter_noaudio_streams);
     if (0 != res) {
@@ -1112,7 +1117,12 @@ int processSdpAnswer(SBCCallLeg *call, _AmSipMsgInDlg &sip_msg, AmMimeBody &body
 
         fixDynamicPayloads(sdp, &negotiated_media);
 
-        filterSDPalines(sdp, a_leg ? call_profile.sdpalinesfilter : call_profile.bleg_sdpalinesfilter);
+        {
+            // SEMS reads a=3gpp_mtsi_app_adapt itself
+            auto keep = codec_params::save_sems_attributes(sdp);
+            filterSDPalines(sdp, a_leg ? call_profile.sdpalinesfilter : call_profile.bleg_sdpalinesfilter);
+            codec_params::restore_sems_attributes(sdp, keep);
+        }
 
         normalize_conn_location(sdp, a_leg ? call_profile.bleg_conn_location_id : call_profile.aleg_conn_location_id);
 
