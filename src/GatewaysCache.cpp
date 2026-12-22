@@ -39,7 +39,10 @@ GatewaysCacheDataBase::GatewaysCacheDataBase(GatewayIdType gateway_id, const AmA
     const auto &contact_params_arg = r["contact_params"];
     if (isArgArray(contact_params_arg)) {
         for (auto i = 0u; i < contact_params_arg.size(); i++) {
-            sip_settings.contact_params.emplace_back(contact_params_arg.get(i).asCStr());
+            const auto &a = contact_params_arg.get(i);
+            if (!isArgCStr(a))
+                continue;
+            sip_settings.contact_params.emplace_back(a.asCStr());
         }
         // concat params with ';' as delimiter
         if (auto i = sip_settings.contact_params.begin(), e = sip_settings.contact_params.end(); i != e) {

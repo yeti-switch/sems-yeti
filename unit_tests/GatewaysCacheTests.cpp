@@ -132,7 +132,9 @@ TEST_F(YetiTest, GatewaysCacheSipSettings_contact_params)
     }
 
     // check parsing
-    cache.update({ { AmArg{ { "id", gw_id }, { "contact_params", { "ob", "test" } } } } });
+    auto params = AmArg{ "ob", "test" };
+    params.push(AmArg{}); // add null/undef element to the tail. it's expected to be ignored
+    cache.update({ { AmArg{ { "id", gw_id }, { "contact_params", params } } } });
     {
         auto s = cache.get_sip_settings(gw_id).value();
         ASSERT_FALSE(s.contact_params.empty());
