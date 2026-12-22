@@ -1690,6 +1690,8 @@ void SBCCallLeg::applyAProfile()
         dlg->setAllowedMethods(s.allowed_methods.empty() ? yeti.config.allowed_methods : s.allowed_methods);
         dlg->setSupportedTags(s.supported_tags.empty() ? yeti.config.supported_tags : s.supported_tags);
         dlg->setContactParams(s.contact_params_str);
+        dlg->setForceContactDomain(s.contact_use_fqdn);
+        dlg->setForceViaDomain(s.via_use_fqdn);
     }
 
     if (call_profile.rtprelay_enabled) {
@@ -1812,6 +1814,8 @@ void SBCCallLeg::applyBProfile()
         dlg->setAllowedMethods(s.allowed_methods.empty() ? yeti.config.allowed_methods : s.allowed_methods);
         dlg->setSupportedTags(s.supported_tags.empty() ? yeti.config.supported_tags : s.supported_tags);
         dlg->setContactParams(s.contact_params_str);
+        dlg->setForceContactDomain(s.contact_use_fqdn);
+        dlg->setForceViaDomain(s.via_use_fqdn);
     }
 
     dlg->setViaAlias(yeti.gateways_cache_bleg.is_via_alias_enabled(call_profile.legb_gw_cache_id));

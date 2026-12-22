@@ -117,7 +117,7 @@ TEST_F(YetiTest, GatewaysCacheMediaSettings)
 
 TEST_F(YetiTest, GatewaysCacheSipSettings_contact_params)
 {
-    AmArg arg, ret;
+    AmArg arg;
     arg.assertArray();
 
     GatewaysCacheALeg cache;
@@ -137,5 +137,31 @@ TEST_F(YetiTest, GatewaysCacheSipSettings_contact_params)
         auto s = cache.get_sip_settings(gw_id).value();
         ASSERT_FALSE(s.contact_params.empty());
         ASSERT_EQ(s.contact_params_str, "ob;test");
+    }
+}
+
+
+TEST_F(YetiTest, GatewaysCacheSipSettings_contact_and_via_use_fqdn)
+{
+    AmArg arg;
+    arg.assertArray();
+
+    GatewaysCacheALeg cache;
+    auto              gw_id = 1LL;
+
+    // default values
+    cache.update({ { AmArg{ { "id", gw_id } } } });
+    {
+        auto s = cache.get_sip_settings(gw_id).value();
+        ASSERT_FALSE(s.contact_use_fqdn);
+        ASSERT_FALSE(s.via_use_fqdn);
+    }
+
+    // check parsing
+    cache.update({ { AmArg{ { "id", gw_id }, { "contact_use_fqdn", true }, { "via_use_fqdn", true } } } });
+    {
+        auto s = cache.get_sip_settings(gw_id).value();
+        ASSERT_TRUE(s.contact_use_fqdn);
+        ASSERT_TRUE(s.via_use_fqdn);
     }
 }

@@ -26,6 +26,8 @@ struct GatewaysCacheDataBase {
         vector<string> supported_tags;
         vector<string> contact_params;
         string         contact_params_str;
+        bool           contact_use_fqdn = false;
+        bool           via_use_fqdn     = false;
 
         static const char *supress_early_media_mode2str(SuppressEarlyMediaModeId mode_id)
         {

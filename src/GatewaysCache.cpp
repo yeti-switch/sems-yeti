@@ -49,6 +49,14 @@ GatewaysCacheDataBase::GatewaysCacheDataBase(GatewayIdType gateway_id, const AmA
         }
     }
 
+    const auto &contact_use_fqdn_arg = r["contact_use_fqdn"];
+    if (isArgBool(contact_use_fqdn_arg))
+        sip_settings.contact_use_fqdn = contact_use_fqdn_arg.asBool();
+
+    const auto &via_use_fqdn_arg = r["via_use_fqdn"];
+    if (isArgBool(via_use_fqdn_arg))
+        sip_settings.via_use_fqdn = via_use_fqdn_arg.asBool();
+
     // media settings
     const auto &ice_mode_id_arg = r["ice_mode_id"];
     if (ice_mode_id_arg.isNumber())
@@ -68,6 +76,10 @@ void GatewaysCacheDataBase::GatewaysCacheDataBase::serialize_base(AmArg &ret) co
     auto &sip = ret["sip"];
     sip["suppress_early_media_mode_id"] =
         SipSettings::supress_early_media_mode2str(sip_settings.suppress_early_media_mode_id);
+
+    sip["contact_use_fqdn"] = sip_settings.contact_use_fqdn;
+    sip["via_use_fqdn"]     = sip_settings.via_use_fqdn;
+
     append_amrg_with_vector(sip_settings.allowed_methods.begin(), sip_settings.allowed_methods.end(),
                             sip["allowed_methods"]);
     append_amrg_with_vector(sip_settings.supported_tags.begin(), sip_settings.supported_tags.end(),
