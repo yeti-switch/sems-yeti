@@ -36,6 +36,19 @@ GatewaysCacheDataBase::GatewaysCacheDataBase(GatewayIdType gateway_id, const AmA
         }
     }
 
+    const auto &contact_params_arg = r["contact_params"];
+    if (isArgArray(contact_params_arg)) {
+        for (auto i = 0u; i < contact_params_arg.size(); i++) {
+            sip_settings.contact_params.emplace_back(contact_params_arg.get(i).asCStr());
+        }
+        // concat params with ';' as delimiter
+        if (auto i = sip_settings.contact_params.begin(), e = sip_settings.contact_params.end(); i != e) {
+            sip_settings.contact_params_str.append(*i++);
+            for (; i != e; ++i)
+                sip_settings.contact_params_str.append(";").append(*i);
+        }
+    }
+
     // media settings
     const auto &ice_mode_id_arg = r["ice_mode_id"];
     if (ice_mode_id_arg.isNumber())
@@ -59,6 +72,8 @@ void GatewaysCacheDataBase::GatewaysCacheDataBase::serialize_base(AmArg &ret) co
                             sip["allowed_methods"]);
     append_amrg_with_vector(sip_settings.supported_tags.begin(), sip_settings.supported_tags.end(),
                             sip["supported_tags"]);
+    append_amrg_with_vector(sip_settings.contact_params.begin(), sip_settings.contact_params.end(),
+                            sip["contact_params"]);
 
     auto &media                    = ret["media"];
     media["ice_mode_id"]           = MediaSettings::mode2str(media_settings.ice_mode_id);

@@ -1689,6 +1689,7 @@ void SBCCallLeg::applyAProfile()
         auto &s = gw_sip_settings.value();
         dlg->setAllowedMethods(s.allowed_methods.empty() ? yeti.config.allowed_methods : s.allowed_methods);
         dlg->setSupportedTags(s.supported_tags.empty() ? yeti.config.supported_tags : s.supported_tags);
+        dlg->setContactParams(s.contact_params_str);
     }
 
     if (call_profile.rtprelay_enabled) {
@@ -1749,8 +1750,6 @@ void SBCCallLeg::applyAProfile()
         setMediaAcl(call_profile.aleg_rtp_acl);
     }
 
-    if (!call_profile.dlg_contact_params.empty())
-        dlg->setContactParams(call_profile.dlg_contact_params);
     if (!call_profile.aleg_contact_user.empty())
         setContactUser(call_profile.aleg_contact_user);
 }
@@ -1812,6 +1811,7 @@ void SBCCallLeg::applyBProfile()
         auto &s = gw_sip_settings.value();
         dlg->setAllowedMethods(s.allowed_methods.empty() ? yeti.config.allowed_methods : s.allowed_methods);
         dlg->setSupportedTags(s.supported_tags.empty() ? yeti.config.supported_tags : s.supported_tags);
+        dlg->setContactParams(s.contact_params_str);
     }
 
     dlg->setViaAlias(yeti.gateways_cache_bleg.is_via_alias_enabled(call_profile.legb_gw_cache_id));
@@ -1881,8 +1881,6 @@ void SBCCallLeg::applyBProfile()
     if (!call_profile.callid.empty())
         dlg->setCallid(call_profile.callid);
 
-    if (!call_profile.bleg_dlg_contact_params.empty())
-        dlg->setContactParams(call_profile.bleg_dlg_contact_params);
     if (!call_profile.bleg_contact_user.empty())
         setContactUser(call_profile.bleg_contact_user);
 

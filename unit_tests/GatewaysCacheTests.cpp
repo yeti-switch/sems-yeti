@@ -114,3 +114,28 @@ TEST_F(YetiTest, GatewaysCacheMediaSettings)
         ASSERT_EQ(media["rtcp_feedback_mode_id"], "disabled");
     }
 }
+
+TEST_F(YetiTest, GatewaysCacheSipSettings_contact_params)
+{
+    AmArg arg, ret;
+    arg.assertArray();
+
+    GatewaysCacheALeg cache;
+    auto              gw_id = 1LL;
+
+    // default value
+    cache.update({ { AmArg{ { "id", gw_id } } } });
+    {
+        auto s = cache.get_sip_settings(gw_id).value();
+        ASSERT_TRUE(s.contact_params.empty());
+        ASSERT_EQ(s.contact_params_str, "");
+    }
+
+    // check parsing
+    cache.update({ { AmArg{ { "id", gw_id }, { "contact_params", { "ob", "test" } } } } });
+    {
+        auto s = cache.get_sip_settings(gw_id).value();
+        ASSERT_FALSE(s.contact_params.empty());
+        ASSERT_EQ(s.contact_params_str, "ob;test");
+    }
+}

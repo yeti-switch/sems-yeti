@@ -142,8 +142,6 @@ struct SBCCallProfile : public AmObject
 
     string callid;
 
-    string dlg_contact_params;
-    string bleg_dlg_contact_params;
     string aleg_contact_user;
     string bleg_contact_user;
 
