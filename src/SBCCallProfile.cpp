@@ -882,7 +882,7 @@ bool SBCCallProfile::evaluate_routing(ParamReplacerCtx &ctx, const AmSipRequest 
     const auto &pi =
         AmConfig.sip_ifs[static_cast<size_t>(oif)].proto_info[static_cast<size_t>(dlg.getOutboundProtoId())];
 
-    ctx.outbound_interface_host = pi->getHost();
+    ctx.outbound_interface_host = pi->getIP();
 
     return true;
 }
