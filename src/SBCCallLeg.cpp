@@ -2309,8 +2309,8 @@ void SBCCallLeg::onSipRequest(const AmSipRequest &req)
         } else if (req.method == SIP_METH_UPDATE) {
             bool is_local = (a_leg && !call_profile.aleg_relay_update) ||
                             (!a_leg && !call_profile.bleg_relay_update)
-                            // disable relay in early dialog
-                            || dlg->getStatus() != AmBasicSipDialog::Connected;
+                            // disable relay in early state
+                            || getCallStatus() != Connected;
             if (!is_local) {
                 if (req.body.hasContentType(SIP_APPLICATION_SDP)) {
                     DBG("skip local processing. relay UPDATE with SDP");
