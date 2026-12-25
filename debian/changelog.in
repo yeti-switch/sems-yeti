@@ -1,3 +1,8 @@
+sems-yeti (1.15.22) stable; urgency=medium
+  * fix a/bleg_relay_update options processing
+  * libsems1.228
+ -- dev <dev@yeti-switch.org>  Fri, 25 Dec 2026 19:16:41 +0200
+
 sems-yeti (1.15.21) stable; urgency=medium
   * add contact_use_fqdn,via_use_fqdn (bool. default: false) gateway cache parameters
   * add contact_params (array. default: empty) gateway cache parameters
